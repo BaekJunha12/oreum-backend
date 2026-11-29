@@ -123,5 +123,14 @@ REST_FRAMEWORK = {
     'EXCEPTION_HANDLER': 'config.errors.exception_handler',
 }
 
+
+DATABASES = {
+    'default': {
+        'ENGINE': 'django.db.backends.sqlite3',
+        'NAME': BASE_DIR / 'db.sqlite3',
+        'OPTIONS': {'transaction_mode': 'IMMEDIATE', 'timeout': 20},  # ← 이 줄
+    }
+}
+
 # 이 API를 브라우저에서 불러도 되는 프론트 주소 (config/cors.py)
 CORS_ALLOWED_ORIGINS = env_list('CORS_ALLOWED_ORIGINS', 'http://localhost:5183,http://127.0.0.1:5183')
