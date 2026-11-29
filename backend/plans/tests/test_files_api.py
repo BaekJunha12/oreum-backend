@@ -16,6 +16,14 @@ from projects.testing import add_to, api_as, make_project, make_user
 
 URL = '/api/files/plan'
 PDF = b'%PDF-1.4\n% fake pdf\n'
+# 확장자별 진짜 앞부분 (서버가 내용 앞부분을 확인해요)
+SAMPLES = {
+    'png': b'\x89PNG\r\n\x1a\n....',
+    'jpg': b'\xff\xd8\xff\xe0....',
+    'jpeg': b'\xff\xd8\xff\xe1....',
+    'gif': b'GIF89a....',
+    'webp': b'RIFF\x00\x00\x00\x00WEBPVP8 ',
+}
 
 
 class PlanFileApiTests(TestCase):
@@ -77,7 +85,8 @@ class PlanFileApiTests(TestCase):
 
     def test_images_are_accepted_whatever_the_case(self):
         for name, mime in [('시안.PNG', 'image/png'), ('시안.jpg', 'image/jpeg'), ('시안.Jpeg', 'image/jpeg'), ('시안.gif', 'image/gif'), ('시안.webp', 'image/webp')]:
-            self.assertEqual(self.post(name=name, content=b'x').json()['type'], mime, name)
+            res = self.post(name=name, content=SAMPLES[name.rsplit('.', 1)[1].lower()])
+            self.assertEqual(res.json().get('type'), mime, (name, res.json()))
 
     def test_a_new_upload_replaces_the_current_document(self):
         self.post(name='v1.pdf')
@@ -116,8 +125,26 @@ class PlanFileApiTests(TestCase):
 
     def test_too_big(self):
         with mock.patch('plans.services.MAX_PLAN_FILE_BYTES', 1024 * 1024):
-            self.assertRejected(self.post(content=b'x' * (1024 * 1024 + 1)), '파일이 너무 커요 (최대 1MB)')
-            self.assertEqual(self.post(content=b'x' * 1024 * 1024).status_code, 201)  # 딱 한도는 괜찮아요
+            self.assertRejected(self.post(content=PDF.ljust(1024 * 1024 + 1, b'x')), '파일이 너무 커요 (최대 1MB)')
+            self.assertEqual(self.post(content=PDF.ljust(1024 * 1024, b'x')).status_code, 201)  # 딱 한도는 괜찮아요
+
+    def test_content_must_match_the_extension(self):
+        cases = [
+            ('악성.pdf', b'MZ\x90\x00 exe'),  # 이름만 바꾼 실행 파일
+            ('늦은.pdf', b' ' * 2000 + PDF),  # 앞 1KB 안에 없음
+            ('가짜.png', PDF),
+            ('가짜.jpg', b'GIF89a....'),
+            ('가짜.gif', b'plain text'),
+            ('가짜.webp', b'RIFF\x00\x00\x00\x00WAVEfmt '),
+        ]
+        for name, content in cases:
+            self.assertRejected(self.post(name=name, content=content), '파일 내용이 확장자')
+
+    def test_pdf_with_a_few_bytes_before_the_header_is_stored_whole(self):
+        content = b'\xef\xbb\xbf\n' + PDF
+        self.assertEqual(self.post(content=content).status_code, 201)
+        with default_storage.open(PlanDocument.objects.get().storage_url) as f:
+            self.assertEqual(f.read(), content)  # 앞부분을 읽은 뒤에도 처음부터 통째로 저장돼요
 
     def test_missing_file_field(self):
         self.assertRejected(self.post(name=None, memo='파일 없음'), '기획안 파일을 골라 주세요')

@@ -39,6 +39,15 @@ PLAN_FILE_TYPES = {
     '.webp': 'image/webp',
 }
 TEXT_EXTENSIONS = ('.md', '.txt')
+# 이름만 바꾼 파일(예: exe → pdf)을 거르려고 내용 앞부분을 봐요. 글 파일(md · txt)은 정해진 앞부분이 없어서 안 봐요
+FILE_SIGNATURES = {
+    '.pdf': lambda head: b'%PDF-' in head,  # PDF 는 앞에 다른 바이트가 조금 있어도 되는 형식이라 앞 1KB 안에서 찾아요
+    '.png': lambda head: head.startswith(b'\x89PNG\r\n\x1a\n'),
+    '.jpg': lambda head: head.startswith(b'\xff\xd8\xff'),
+    '.jpeg': lambda head: head.startswith(b'\xff\xd8\xff'),
+    '.gif': lambda head: head.startswith((b'GIF87a', b'GIF89a')),
+    '.webp': lambda head: head[:4] == b'RIFF' and head[8:12] == b'WEBP',
+}
 TEXT_LIMIT = 200_000  # 본문으로 저장할 글자 수 (AI 에 넣을 때는 더 줄일 수 있어요)
 DEMO_ROUTE = ['로그인', '메인 피드', '마이페이지', '알림']  # AI 가 붙기 전의 추천 루트 (프론트 목업과 같아요)
 
@@ -120,6 +129,12 @@ def check_plan_file(upload):
         raise ValidationError('빈 파일이에요')
     if upload.size > MAX_PLAN_FILE_BYTES:
         raise ValidationError(f'파일이 너무 커요 (최대 {MAX_PLAN_FILE_BYTES // 1024 // 1024}MB)')
+    matches = FILE_SIGNATURES.get(ext)
+    if matches:
+        head = upload.read(1024)
+        upload.seek(0)  # 저장할 때 처음부터 다시 읽게
+        if not matches(head):
+            raise ValidationError(f'파일 내용이 확장자({ext})와 달라요. 파일을 확인해 주세요')
     return ext
 
 
@@ -128,7 +143,7 @@ def save_plan_file(user, upload):
 
     저장 위치는 plans/<원정대 id>/<무작위 이름><확장자> — 사용자가 정한 파일 이름은 경로에 안 쓰고 file_name 에만 남겨요.
     파일은 공개 주소로 열어 주지 않아요 (서버가 읽어서 AI 에 넘길 때만 써요).
-    ponytail: 확장자와 크기만 봐요 (파일 내용이 진짜 pdf 인지는 안 봄). 쪽수(page_count)는 모름 → 비움, 필요해지면 pdf 라이브러리.
+    ponytail: 확장자 · 크기 · 내용 앞부분만 봐요 (파일 전체가 온전한지는 안 봄). 쪽수(page_count)는 모름 → 비움, 필요해지면 pdf 라이브러리.
     """
     ext = check_plan_file(upload)
     project = project_for_edit(user)
