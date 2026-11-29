@@ -39,9 +39,9 @@ class HealthAndCorsTests(SimpleTestCase):
 
 class UnknownApiTests(SimpleTestCase):
     def test_unknown_api_path_answers_with_message(self):
-        res = self.client.get('/api/plan')
+        res = self.client.get('/api/nope')
         self.assertEqual(res.status_code, 404)
-        self.assertEqual(res.json(), {'message': '아직 없는 API 예요 (GET /api/plan)', 'code': 'no_such_api'})
+        self.assertEqual(res.json(), {'message': '아직 없는 API 예요 (GET /api/nope)', 'code': 'no_such_api'})
 
     def test_trailing_slash_is_not_added(self):
         res = self.client.post('/api/health/', {})
