@@ -22,7 +22,8 @@ from rest_framework.exceptions import ValidationError
 
 from projects.errors import Forbidden, NotFound
 from projects.models import Project
-from projects.services import create_project, current_project, is_leader, update_plan_settings
+from projects.services import create_project, current_project, is_leader
+from projects.services import update_plan_settings
 
 from .models import BASE_CAMP_NAME, MAX_CHECKPOINTS, Checkpoint, PlanDocument
 
@@ -88,51 +89,6 @@ def project_for_edit(user, **create):
         raise Forbidden('리더만 할 수 있어요', code='leader_only')
     return project
 
-
-# ───────── 일정 저장 (PUT /plan) ─────────
-
-@transaction.atomic
-def save_plan(user, *, schedule_unit, deadline_at, roles, checkpoint_names, signature):
-    """일정을 통째로 저장해요. 프론트가 고칠 때마다 전체를 다시 보내서, 바뀐 것만 써요.
-
-    deadline_at  None 이면 마감은 그대로 (날짜를 고르는 중)
-    roles        프론트 PlanRole 목록 [{ id?, label, people, role? }]
-    signature    루트를 만든 기획안 표시 (generatedFrom). 없으면 비움
-    """
-    rows = [{'id': r.get('id'), 'role_key': r.get('role'), 'label': r['label'], 'headcount': r['people']} for r in roles]
-    create = {'schedule_unit': schedule_unit, 'roles': rows}
-    if deadline_at:
-        create['deadline_at'] = deadline_at
-    project = project_for_edit(user, **create)  # 원정대가 없으면 이 값으로 새로 만들어요
-    # ponytail: 칸이 255자라 그보다 긴 표시(아주 긴 링크 · 파일 이름)는 안 남겨요 → 새로고침 뒤 "루트 생성"이 다시 추천해요
-    if signature and len(signature) > Project._meta.get_field('route_source_signature').max_length:
-        signature = None
-    # 여기서 원정대 행을 잠가요 → 같은 원정대의 저장은 한 번에 하나씩 (구간도 안전)
-    project = update_plan_settings(user, project, deadline_at=deadline_at, schedule_unit=schedule_unit, roles=rows, route_source_signature=signature or None)
-    sync_checkpoints(project, checkpoint_names)
-    return project
-
-
-def sync_checkpoints(project, names):
-    """화면 구간(seq 1~)을 순서대로의 이름 목록에 맞춰요. 베이스 캠프(seq 0)는 안 건드려요.
-
-    구간은 순서(seq)로 알아봐요: 같은 자리는 이름만 바꾸고 넘치는 뒤쪽만 지워서, 구간에 달린 카드 · 할 일이 번호로 이어져요.
-    ponytail: 순서를 바꾸면 이름만 자리를 옮기고 카드 · 할 일은 원래 번호에 남아요. 따라 옮기려면 프론트가 서버 id 를 돌려줘야 해요.
-    ponytail: 지운 뒤쪽 구간의 할 일은 같이 지워지고 카드는 구간 없음이 돼요.
-    """
-    existing = {c.seq: c for c in project.checkpoints.filter(seq__gte=1)}
-    for seq, name in enumerate(names, start=1):
-        checkpoint = existing.pop(seq, None)
-        if checkpoint is None:
-            Checkpoint.objects.create(project=project, seq=seq, name=name)
-        elif checkpoint.name != name:
-            checkpoint.name = name
-            checkpoint.save(update_fields=['name', 'updated_at'])
-    if existing:
-        Checkpoint.objects.filter(pk__in=[c.pk for c in existing.values()]).delete()
-
-
-# ───────── 현재 기획안 · 파일 ─────────
 
 @transaction.atomic
 def set_current_document(project, user, **fields):
@@ -227,3 +183,46 @@ def recommend_route(user, *, deadline, roles, source):
 def _pk(value):
     """프론트가 보낸 글자 id → 숫자 (숫자가 아니면 어떤 행도 가리키지 않는 -1)."""
     return int(value) if value.isascii() and value.isdigit() else -1
+
+
+# ───────── 일정 저장 (PUT /plan) ─────────
+
+@transaction.atomic
+def save_plan(user, *, schedule_unit, deadline_at, roles, checkpoint_names, signature):
+    """일정을 통째로 저장해요. 프론트가 고칠 때마다 전체를 다시 보내서, 바뀐 것만 써요.
+
+    deadline_at  None 이면 마감은 그대로 (날짜를 고르는 중)
+    roles        프론트 PlanRole 목록 [{ id?, label, people, role? }]
+    signature    루트를 만든 기획안 표시 (generatedFrom). 없으면 비움
+    """
+    rows = [{'id': r.get('id'), 'role_key': r.get('role'), 'label': r['label'], 'headcount': r['people']} for r in roles]
+    create = {'schedule_unit': schedule_unit, 'roles': rows}
+    if deadline_at:
+        create['deadline_at'] = deadline_at
+    project = project_for_edit(user, **create)  # 원정대가 없으면 이 값으로 새로 만들어요
+    # ponytail: 칸이 255자라 그보다 긴 표시(아주 긴 링크 · 파일 이름)는 안 남겨요 → 새로고침 뒤 "루트 생성"이 다시 추천해요
+    if signature and len(signature) > Project._meta.get_field('route_source_signature').max_length:
+        signature = None
+    # 여기서 원정대 행을 잠가요 → 같은 원정대의 저장은 한 번에 하나씩 (구간도 안전)
+    project = update_plan_settings(user, project, deadline_at=deadline_at, schedule_unit=schedule_unit, roles=rows, route_source_signature=signature or None)
+    sync_checkpoints(project, checkpoint_names)
+    return project
+
+
+def sync_checkpoints(project, names):
+    """화면 구간(seq 1~)을 순서대로의 이름 목록에 맞춰요. 베이스 캠프(seq 0)는 안 건드려요.
+
+    구간은 순서(seq)로 알아봐요: 같은 자리는 이름만 바꾸고 넘치는 뒤쪽만 지워서, 구간에 달린 카드 · 할 일이 번호로 이어져요.
+    ponytail: 순서를 바꾸면 이름만 자리를 옮기고 카드 · 할 일은 원래 번호에 남아요. 따라 옮기려면 프론트가 서버 id 를 돌려줘야 해요.
+    ponytail: 지운 뒤쪽 구간의 할 일은 같이 지워지고 카드는 구간 없음이 돼요.
+    """
+    existing = {c.seq: c for c in project.checkpoints.filter(seq__gte=1)}
+    for seq, name in enumerate(names, start=1):
+        checkpoint = existing.pop(seq, None)
+        if checkpoint is None:
+            Checkpoint.objects.create(project=project, seq=seq, name=name)
+        elif checkpoint.name != name:
+            checkpoint.name = name
+            checkpoint.save(update_fields=['name', 'updated_at'])
+    if existing:
+        Checkpoint.objects.filter(pk__in=[c.pk for c in existing.values()]).delete()
