@@ -5,14 +5,18 @@
     membership(user, project)      원정대원 행 (없으면 None)
     role_keys(member)              맡은 기본 역할 ['design', ...]
     create_project(user, ...)      원정대 만들기 (만든 사람 = 리더)
+    update_plan_settings(user, project, ...)   마감 · 일정 단위 · 역할 목록 · 루트 표시 고치기 (리더)
 """
 from django.db import transaction
+from django.db.models import RestrictedError
 from django.utils import timezone
 
 from workspaces.services import add_member, is_member, personal_workspace
 
-from .errors import Conflict, Forbidden, Gone, NotFound
+from .errors import Conflict, Forbidden, Gone, NotFound, ProjectError
 from .models import InvitationRole, Project, ProjectInvitation, ProjectMember, ProjectMemberRole, ProjectRole
+
+KEEP = object()  # update_plan_settings 에서 "그대로 둠" (None 은 "비움" 이라 따로 둬요)
 
 DEFAULT_ROLES = [
     {'role_key': ProjectRole.DESIGN, 'label': '디자인', 'headcount': 1},
@@ -119,6 +123,80 @@ def join_project(user, project, roles=()):
     member, _ = ProjectMember.objects.get_or_create(project=project, user=user)
     assign_roles(member, list(roles))
     return member
+
+
+# ───────── 일정 · 역할 고치기 (A-10, 시작하기 화면의 PUT /plan 이 불러요) ─────────
+
+@transaction.atomic
+def update_plan_settings(user, project, *, deadline_at=None, schedule_unit=None, roles=None, route_source_signature=KEEP):
+    """시작하기에서 정한 값 고치기 (리더만). 0.5초마다 통째로 다시 불러도 바뀐 것만 저장해요.
+
+    deadline_at · schedule_unit · roles 는 None 이면 그대로. route_source_signature 는 안 주면 그대로, None 이면 비움.
+    roles 는 화면 순서의 전체 목록이에요. 목록에 없는 역할은 지우고(맡던 원정대원 · 초대의 연결도 같이),
+    각 칸은 [{'id': '12' | 'design' | 'r1ab', 'role_key': 'design' | None, 'label': '디자인', 'headcount': 2}] 모양.
+    """
+    _require_leader(user, project)
+    project = Project.objects.select_for_update().get(pk=project.pk)
+
+    wanted = {'deadline_at': deadline_at, 'schedule_unit': schedule_unit}
+    changes = {field: value for field, value in wanted.items() if value is not None and getattr(project, field) != value}
+    if route_source_signature is not KEEP and project.route_source_signature != route_source_signature:
+        changes['route_source_signature'] = route_source_signature
+    if changes:
+        for field, value in changes.items():
+            setattr(project, field, value)
+        project.save(update_fields=[*changes, 'updated_at'])
+
+    if roles is not None:
+        _sync_roles(project, roles)
+    return project
+
+
+def _match_roles(existing, wanted):
+    """화면 목록의 각 칸이 어느 역할인지 → (칸마다 역할 또는 None, 목록에서 빠진 역할들).
+
+    프론트는 저장 응답의 id 를 받아 쓰지 않아서 임시 id('design', 'r1ab')가 계속 올 수 있어요.
+    그래서 숫자 id → 기본 역할 키 → 이름 순서로 맞춰요 (앞 규칙으로 모두 맞춘 뒤에 다음 규칙).
+    """
+    free = {r.pk: r for r in existing}
+    matched = [None] * len(wanted)
+    rules = (
+        lambda item, r: str(item.get('id') or '') == str(r.pk),
+        lambda item, r: bool(item.get('role_key')) and r.role_key == item.get('role_key'),
+        lambda item, r: r.label == item['label'],
+    )
+    for same in rules:
+        for i, item in enumerate(wanted):
+            if matched[i] is None:
+                found = next((r for r in free.values() if same(item, r)), None)
+                if found:
+                    matched[i] = free.pop(found.pk)
+    return matched, list(free.values())
+
+
+def _sync_roles(project, wanted):
+    labels = [item['label'].casefold() for item in wanted]  # MySQL UNIQUE ignores case
+    keys = [item['role_key'] for item in wanted if item.get('role_key')]
+    if len(set(labels)) != len(labels) or len(set(keys)) != len(keys):
+        raise ProjectError('역할 이름이 겹쳐요', code='duplicate_role')
+
+    matched, gone = _match_roles(list(project.roles.all()), wanted)
+    if gone:
+        try:
+            ProjectRole.objects.filter(pk__in=[r.pk for r in gone]).delete()
+        except RestrictedError:  # 구간 할 일(checkpoint_tasks)이 이 역할을 가리켜요
+            raise Conflict('할 일이 있는 역할은 지울 수 없어요', code='role_has_tasks')
+
+    # 이름 · 기본 역할이 바뀌는 칸은 잠깐 비켜 둬요 (서로 이름을 바꿔도 UNIQUE 에 안 걸리게)
+    for role, item in zip(matched, wanted):
+        if role and (role.label, role.role_key) != (item['label'], item.get('role_key') or None):
+            ProjectRole.objects.filter(pk=role.pk).update(label=f'\x01{role.pk}', role_key=None)
+    for order, (role, item) in enumerate(zip(matched, wanted)):
+        values = {'label': item['label'], 'role_key': item.get('role_key') or None, 'headcount': item.get('headcount', 1), 'sort_order': order}
+        if role is None:
+            ProjectRole.objects.create(project=project, **values)
+        elif any(getattr(role, field) != value for field, value in values.items()):
+            ProjectRole.objects.filter(pk=role.pk).update(**values)
 
 
 # ───────── 초대 ─────────
