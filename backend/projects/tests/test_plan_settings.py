@@ -6,6 +6,7 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
+from handoffs.models import HandoffCard
 from plans.models import Checkpoint, CheckpointTask
 from projects import services
 from projects.errors import Conflict, Forbidden, ProjectError
@@ -121,9 +122,18 @@ class UpdatePlanSettingsTests(TestCase):
         before = self.project.deadline_at
         with self.assertRaises(Conflict) as caught:
             self.update(deadline_at=before + timedelta(days=1), roles=defaults()[:2])
-        self.assertEqual(caught.exception.detail.code, 'role_has_tasks')
+        self.assertEqual(caught.exception.detail.code, 'role_in_use')
         self.project.refresh_from_db()
         self.assertEqual((self.project.deadline_at, self.project.roles.count()), (before, 3))
+
+    def test_a_role_used_by_a_handoff_card_cannot_be_removed(self):
+        self.update(roles=defaults() + [row('기획', id='r1ab')])
+        planning, front = self.project.roles.get(label='기획'), self.project.roles.get(role_key='front')
+        HandoffCard.objects.create(id='card-1', project=self.project, title='시안', from_role=planning, to_role=front, origin='request', due_label='내일', created_by=self.leader)
+        with self.assertRaises(Conflict) as caught:
+            self.update(roles=defaults())
+        self.assertEqual(caught.exception.detail.code, 'role_in_use')
+        self.assertEqual(self.project.roles.count(), 4)
 
     def test_duplicate_labels_or_keys_are_rejected(self):
         for rows in (defaults() + [row('QA', id='q1'), row('qa', id='q2')], defaults() + [row('디자인', id='x')], defaults() + [row('디자인2', 'design')]):

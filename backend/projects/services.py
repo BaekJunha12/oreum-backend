@@ -8,7 +8,7 @@
     update_plan_settings(user, project, ...)   마감 · 일정 단위 · 역할 목록 · 루트 표시 고치기 (리더)
 """
 from django.db import transaction
-from django.db.models import RestrictedError
+from django.db.models import ProtectedError, RestrictedError
 from django.utils import timezone
 
 from workspaces.services import add_member, is_member, personal_workspace
@@ -184,8 +184,8 @@ def _sync_roles(project, wanted):
     if gone:
         try:
             ProjectRole.objects.filter(pk__in=[r.pk for r in gone]).delete()
-        except RestrictedError:  # 구간 할 일(checkpoint_tasks)이 이 역할을 가리켜요
-            raise Conflict('할 일이 있는 역할은 지울 수 없어요', code='role_has_tasks')
+        except (ProtectedError, RestrictedError):  # 인계 카드(handoff_cards) · 구간 할 일(checkpoint_tasks)이 이 역할을 가리켜요
+            raise Conflict('할 일이나 인계 카드가 있는 역할은 지울 수 없어요', code='role_in_use')
 
     # 이름 · 기본 역할이 바뀌는 칸은 잠깐 비켜 둬요 (서로 이름을 바꿔도 UNIQUE 에 안 걸리게)
     for role, item in zip(matched, wanted):
