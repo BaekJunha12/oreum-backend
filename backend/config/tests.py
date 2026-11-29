@@ -71,3 +71,12 @@ class ErrorShapeTests(SimpleTestCase):
     def test_first_error_skips_non_field_label(self):
         self.assertEqual(first_error({'non_field_errors': ['둘 다 비었어요']}), '둘 다 비었어요')
         self.assertEqual(first_error({'roles': [{'label': ['비었어요']}]}), 'roles.label: 비었어요')
+
+
+
+class SqliteLockTests(SimpleTestCase):
+    def test_sqlite_waits_for_the_lock(self):
+        from django.db import connection
+        if connection.vendor != 'sqlite':
+            self.skipTest('SQLite 전용 설정')
+        self.assertEqual(connection.settings_dict['OPTIONS'].get('transaction_mode'), 'IMMEDIATE')
