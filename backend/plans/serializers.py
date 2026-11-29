@@ -1,11 +1,13 @@
 """기획안 API 가 받는 모양 (프론트 main2/src/api/types.ts)."""
 import re
+from datetime import datetime
 
+from django.utils import timezone
 from rest_framework import serializers
 
 from projects.views import RoleInput  # 프론트 PlanRole { id, label, people, role? } — A 가 이미 같은 모양으로 받고 있어요
 
-from .models import PlanDocument
+from .models import MAX_CHECKPOINTS, PlanDocument
 
 LINK = re.compile(r'^https?://\S+\.\S+$')  # 프론트 StartPage 의 링크 확인과 같아요
 
@@ -57,3 +59,45 @@ class RouteRecommendInput(serializers.Serializer):
 
     def validate_roles(self, roles):
         return validate_roles(roles)
+
+
+class PlanRoleInput(RoleInput):
+    # 저장된 역할은 서버 id, 화면에서 방금 만든 역할은 'design' · 'r1ab' 같은 임시 id 로 와요
+    id = serializers.CharField(max_length=64, required=False, allow_blank=True)
+
+
+class PlanCheckpointInput(serializers.Serializer):
+    """프론트 { id, name }. id 는 안 봐요 (구간은 순서로 알아봄). 이름을 고치는 중이면 비어 있을 수 있어요."""
+
+    name = serializers.CharField(max_length=100, allow_blank=True, trim_whitespace=False)
+
+
+class PlanInput(serializers.Serializer):
+    """PUT /plan 의 프론트 Plan 전체."""
+
+    unit = serializers.ChoiceField(choices=['day', 'hour'])
+    date = serializers.CharField(max_length=10, allow_blank=True)
+    time = serializers.CharField(max_length=8, allow_blank=True)
+    roles = PlanRoleInput(many=True)
+    checkpoints = PlanCheckpointInput(many=True)
+    generatedFrom = serializers.CharField(required=False, allow_blank=True, allow_null=True, trim_whitespace=False)
+
+    def validate_roles(self, roles):
+        return validate_roles(roles)
+
+    def validate_checkpoints(self, checkpoints):
+        if len(checkpoints) > MAX_CHECKPOINTS:
+            raise serializers.ValidationError(f'체크포인트는 최대 {MAX_CHECKPOINTS}개예요')
+        return checkpoints
+
+    def validate(self, data):
+        # 날짜 · 시각 칸을 비웠거나 연도를 치는 중(0002년)이면 deadline_at = None → 저장해 둔 마감을 그대로 둬요
+        data['deadline_at'] = None
+        if data['date'] and data['time']:
+            try:
+                deadline = datetime.strptime(f"{data['date']} {data['time'][:5]}", '%Y-%m-%d %H:%M')
+            except ValueError:
+                raise serializers.ValidationError('마감 날짜와 시각을 확인해 주세요')
+            if deadline.year >= 2000:
+                data['deadline_at'] = timezone.make_aware(deadline)
+        return data

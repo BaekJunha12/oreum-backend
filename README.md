@@ -82,7 +82,7 @@ PR 을 열면 GitHub Actions 가 같은 테스트(`tests`)와 커밋 메시지 �
 2. 프론트 `main2/.env.local` 에 `VITE_API_URL=http://localhost:8000/api` → `npm run dev` 다시 켜기
 3. http://localhost:5183 에서 `hyeseung@example.com` / `oreum-demo-1234` 로 로그인
 
-지금은 로그인 · 내 정보 · 팀 스페이스만 서버 값이에요. 일정 · 카드 · 방 · 알림은 아래 "다음에 만들 API" 가 생기면 붙어요. 그 전에는 프론트에 `일정 불러오기 실패 — 아직 없는 API 예요 (GET /api/plan)` 같은 알림이 떠요 (없는 `/api/` 주소는 이렇게 답해요).
+지금은 로그인 · 내 정보 · 팀 스페이스 · 일정 · 넘겨주기 카드가 서버 값이에요. 방 · 알림은 아래 "다음에 만들 API" 가 생기면 붙어요. 그 전에는 프론트에 `알림 불러오기 실패 — 아직 없는 API 예요 (GET /api/notifications)` 같은 알림이 떠요 (없는 `/api/` 주소는 이렇게 답해요).
 
 ## API
 
@@ -137,6 +137,8 @@ PR 을 열면 GitHub Actions 가 같은 테스트(`tests`)와 커밋 메시지 �
 
 | | 주소 | 요청 → 응답 | 비고 |
 |---|---|---|---|
+| ✅ | `GET /plan` | → `Plan { unit, date, time, roles, checkpoints, generatedFrom? }` | 원정대원. 구간은 베이스 캠프를 빼고 순서대로. 원정대가 아직 없으면 `{}` (프론트는 기본 일정을 보여 줘요) |
+| ✅ | `PUT /plan` | `Plan` → `Plan` | 리더만 (원정대가 아직 없으면 만들어 줘요). 통째로 받아서 바뀐 것만 저장해요. 구간은 **순서**로 알아봐요(최대 8개): 같은 자리는 이름만 바꾸고 뒤에서 지워요. 날짜 · 시각이 비면 마감은 그대로. 할 일 · 인계 카드가 있는 역할을 빼면 409 `role_in_use`. 255자를 넘는 `generatedFrom` 은 안 남겨요 |
 | ✅ | `POST /files/plan` | multipart(칸 이름 `file`) → 201 `{ id, name, size, type, pages, url? }` | 리더만 (원정대가 아직 없으면 만들어 줘요). pdf · md · txt · 이미지, 20MB 까지. 새로 올리면 이전 기획안은 `is_current = false`. `pages` 는 아직 `null`, `url` 은 안 줘요 (파일은 `backend/media/` 에 저장, git 에는 안 올라가요) |
 | ✅ | `POST /route/recommend` | `{ deadline: { date, time, unit }, roles, source }` → `{ checkpoints: [{ id, name }] }` | 리더만. **지금은 AI 없이 고정 목록**(로그인 · 메인 피드 · 마이페이지 · 알림), 최대 8개. 저장은 안 해요 (프론트가 이어서 `PUT /plan`). `source` 가 링크 · 글이면 지금 쓰는 기획안으로 기록, 파일이면 `fileId` 로 올려 둔 파일을 확인 (없으면 404 `plan_file_not_found`) |
 
@@ -145,7 +147,6 @@ PR 을 열면 GitHub Actions 가 같은 테스트(`tests`)와 커밋 메시지 �
 
 | 주소 | 담당 (안) | 프론트 타입 |
 |---|---|---|
-| `GET` · `PUT /plan` | B | `Plan { unit, date, time, roles, checkpoints }` |
 | `GET` · `POST /rooms/:room/messages` | C | `RoomMessage` |
 | `GET /notifications`, `POST /notifications/read` | C | `Notification`, `MarkReadInput` |
 
