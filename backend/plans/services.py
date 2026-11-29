@@ -20,7 +20,7 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from projects.errors import Forbidden, NotFound
-from projects.models import Project
+from projects.models import Project, ProjectRole
 from projects.services import create_project, current_project, is_leader
 
 from .models import BASE_CAMP_NAME, MAX_CHECKPOINTS, Checkpoint, PlanDocument
@@ -74,7 +74,7 @@ def project_for_edit(user, **create):
     """일정 · 기획안을 고칠 원정대. 리더만 고칠 수 있어요 (초대와 같은 규칙).
 
     프론트는 시작하기에서 원정대가 아직 없어도 바로 기획안을 올려요. 그래서 원정대가 하나도 없으면
-    create 로 받은 값(+ 기본값)으로 새로 만들고, 만든 사람이 리더가 돼요.
+    create 로 받은 값(+ 기본값)으로 새로 만들고, 만든 사람이 리더가 돼요. 리더에게는 역할도 하나 줘요.
     """
     project = current_project(user)
     if project is None:
@@ -82,10 +82,25 @@ def project_for_edit(user, **create):
         # ponytail: 마감을 모르는 채 만들 땐 임시값(오늘 + 7일 18:00). 곧바로 오는 PUT /plan 이 진짜 마감으로 덮어써요.
         # ponytail: 새 사용자가 요청 두 개를 동시에 보내면 원정대가 둘 생길 수 있어요 (프론트는 하나씩 보냄). 필요하면 사용자 행을 잠가요.
         create.setdefault('deadline_at', (timezone.localtime() + timedelta(days=7)).replace(hour=18, minute=0, second=0, microsecond=0))
+        create.setdefault('my_roles', leader_roles(create.get('roles')))
         return create_project(user, **create)
     if not is_leader(user, project):
         raise Forbidden('리더만 할 수 있어요', code='leader_only')
     return project
+
+
+def leader_roles(roles):
+    """새 원정대를 만든 사람이 맡을 역할 하나 (create_project 의 my_roles 모양). roles = create_project 의 roles.
+
+    역할이 없으면 방(C)에서 디자인 · 프론트 · 백 방에 말할 수 없어요. 프론트는 역할이 없는 사용자를 'design' 으로
+    알고 있어서(accounts 의 FALLBACK_ROLE) 디자인이 있으면 디자인, 없으면 첫 기본 역할, 그것도 없으면 첫 역할.
+    """
+    if roles is None:  # create_project 의 기본 역할(디자인 · 프론트 · 백)
+        return [ProjectRole.DESIGN]
+    keys = [r.get('role_key') for r in roles if r.get('role_key')]
+    if keys:
+        return [ProjectRole.DESIGN if ProjectRole.DESIGN in keys else keys[0]]
+    return [roles[0]['label']] if roles else []
 
 
 @transaction.atomic
