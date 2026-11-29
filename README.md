@@ -161,6 +161,8 @@ member = membership(request.user, project)       # 원정대원 행 (없으면 N
 role_keys(member)                                # ['design'] — 카드의 fromRole · 방 이름과 같은 값
 ```
 
+시작하기에서 정한 마감 · 일정 단위 · 역할 목록은 `update_plan_settings(user, project, deadline_at=…, schedule_unit=…, roles=[…])` 로 고쳐요 (리더만, `PUT /plan` 용, A-10).
+
 ```python
 from projects.testing import add_to, api_as, make_project
 
