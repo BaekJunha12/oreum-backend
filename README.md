@@ -64,6 +64,7 @@ PR 을 열면 GitHub Actions 가 같은 테스트(`tests`)와 커밋 메시지 �
 | `backend/projects/` | 원정대, 역할, 원정대원, 초대, `seed_demo` 명령 |
 | `backend/handoffs/` | 넘겨주기 카드(요청), 카드 링크, 주고받은 기록 (C) |
 | `backend/notifications/` | 알림 (카드 기록 → 받는 사람별 한 줄) |
+| `backend/rooms/` | 역할 방 · 전체 방, 대화, 첨부, 읽음 위치 |
 | `backend/plans/` | 기획안 파일 올리기, 루트의 구간(체크포인트), 구간 할 일 (B 진행 중) |
 | `docs/db/` | ERD (테이블 설계) — [`docs/db/README.md`](docs/db/README.md) |
 
@@ -83,7 +84,7 @@ PR 을 열면 GitHub Actions 가 같은 테스트(`tests`)와 커밋 메시지 �
 2. 프론트 `main2/.env.local` 에 `VITE_API_URL=http://localhost:8000/api` → `npm run dev` 다시 켜기
 3. http://localhost:5183 에서 `hyeseung@example.com` / `oreum-demo-1234` 로 로그인
 
-지금은 로그인 · 내 정보 · 팀 스페이스 · 일정 · 넘겨주기 카드가 서버 값이에요. 방 · 알림은 아래 "다음에 만들 API" 가 생기면 붙어요. 그 전에는 프론트에 `알림 불러오기 실패 — 아직 없는 API 예요 (GET /api/notifications)` 같은 알림이 떠요 (없는 `/api/` 주소는 이렇게 답해요).
+지금은 로그인 · 내 정보 · 팀 스페이스 · 일정 · 넘겨주기 카드 · 방 대화 · 알림이 모두 서버 값이에요. 없는 `/api/` 주소를 부르면 프론트에 `… 아직 없는 API 예요` 같은 알림이 떠요.
 
 ## API
 
@@ -150,11 +151,17 @@ PR 을 열면 GitHub Actions 가 같은 테스트(`tests`)와 커밋 메시지 �
 | ✅ | `GET /notifications` | → `Notification[]` | 새것부터 최대 200개. 카드 기록이 생기면 **맞은편 역할**을 맡은 원정대원에게 한 줄씩 생겨요 (기록한 본인은 빼요) |
 | ✅ | `POST /notifications/read` | `{ ids }` → 204 | id = `카드id:기록id`. 내 알림만 읽음으로 바뀌고, 없는 id 는 넘어가요 |
 
+### 방 대화 (C)
+
+| | 주소 | 요청 → 응답 | 비고 |
+|---|---|---|---|
+| ✅ | `GET /rooms/<room>/messages` | → `RoomMessage[]` | `room` = `all` · `design` · `front` · `back`. 그 방에 쓴 메시지만 (전체 방 글을 역할 방에 함께 보여 주는 건 프론트가 해요). 원정대원은 모든 방을 읽을 수 있어요 |
+| ✅ | `POST /rooms/<room>/messages` | `RoomMessage` → 201 `RoomMessage` | 전체 방은 누구나, **역할 방은 그 역할을 맡은 사람만** 말할 수 있어요. 아니면 403 `room_read_only` (부탁은 `POST /requests` 로). id 는 프론트가 만들고, 같은 id 로 다시 보내면 그대로 돌려줘요 |
+
+
 ### 다음에 만들 API (프론트가 이미 부르는 것)
 
-| 주소 | 담당 (안) | 프론트 타입 |
-|---|---|---|
-| `GET` · `POST /rooms/:room/messages` | C | `RoomMessage` |
+지금은 없어요. 프론트가 부르는 1차 API(A · B · C)는 모두 있어요.
 
 ## 다른 앱이 A 를 쓰는 법
 
