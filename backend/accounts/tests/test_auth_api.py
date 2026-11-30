@@ -1,8 +1,11 @@
+from unittest import mock
+
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
+from accounts.models import UserIdentity
 from accounts.payloads import FALLBACK_ROLE
 
 User = get_user_model()
@@ -118,9 +121,118 @@ class RegisterTests(TestCase):
         self.assertFalse(User.objects.filter(email='weak@example.com').exists())
 
 
+def _google_keys():
+    """테스트용 RSA 키 한 쌍 (구글 대신 우리가 서명해요). 만들기가 느려서 한 번만 만들어요."""
+    import rsa
+
+    public, private = rsa.newkeys(1024)
+    return public.save_pkcs1().decode(), private.save_pkcs1().decode()
+
+
+GOOGLE_PUBLIC_PEM, GOOGLE_PRIVATE_PEM = _google_keys()
+CLIENT_ID = 'test-client.apps.googleusercontent.com'
+
+
+def google_token(**overrides):
+    """구글이 주는 것과 같은 모양의 ID 토큰(JWT, RS256)을 만들어요."""
+    import time
+
+    from google.auth import crypt, jwt
+
+    now = int(time.time())
+    claims = {
+        'iss': 'https://accounts.google.com',
+        'aud': CLIENT_ID,
+        'sub': 'google-sub-1',
+        'email': 'New.User@gmail.com',
+        'email_verified': True,
+        'name': '구글 사용자',
+        'picture': 'https://lh3.googleusercontent.com/a/photo',
+        'iat': now,
+        'exp': now + 3600,
+    }
+    claims.update(overrides)
+    signer = crypt.RSASigner.from_string(GOOGLE_PRIVATE_PEM, key_id='test-key')
+    return jwt.encode(signer, claims).decode()
+
+
+@override_settings(GOOGLE_CLIENT_ID=CLIENT_ID)
+@mock.patch('google.oauth2.id_token._fetch_certs', return_value={'test-key': GOOGLE_PUBLIC_PEM})  # 구글 공개키 대신
 class GoogleTests(TestCase):
-    def test_google_login_is_not_ready_yet(self):
+    def post(self, credential):
+        return APIClient().post('/api/auth/google', {'credential': credential}, format='json')
+
+    def test_new_user_gets_session(self, _certs):
+        res = self.post(google_token())
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(body['user']['email'], 'new.user@gmail.com')  # 소문자로 저장
+        self.assertEqual(body['user']['name'], '구글 사용자')
+        self.assertEqual(body['user']['role'], FALLBACK_ROLE)
+        user = User.objects.get(email='new.user@gmail.com')
+        self.assertFalse(user.has_usable_password())  # 비밀번호 없는 구글 전용 계정
+        self.assertEqual(user.profile_image_url, 'https://lh3.googleusercontent.com/a/photo')
+        self.assertTrue(UserIdentity.objects.filter(user=user, provider='google', provider_user_id='google-sub-1').exists())
+        self.assertEqual(Token.objects.get(user=user).key, body['token'])
+
+    def test_second_login_reuses_user_and_token(self, _certs):
+        first = self.post(google_token()).json()
+        second = self.post(google_token(email='changed@gmail.com')).json()  # 구글 이메일이 바뀌어도 sub 로 찾아요
+        self.assertEqual(second['user']['id'], first['user']['id'])
+        self.assertEqual(second['token'], first['token'])
+        self.assertEqual(User.objects.count(), 1)
+
+    def test_links_to_existing_email_account(self, _certs):
+        user = User.objects.create_user('new.user@gmail.com', 'oreum-pass-1234', name='이메일 가입')
+        res = self.post(google_token())
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()['user']['id'], str(user.pk))
+        self.assertEqual(res.json()['user']['name'], '이메일 가입')  # 기존 이름은 그대로
+        self.assertTrue(UserIdentity.objects.filter(user=user, provider='google').exists())
+        login = APIClient().post('/api/auth/login', {'email': 'new.user@gmail.com', 'password': 'oreum-pass-1234'}, format='json')
+        self.assertEqual(login.status_code, 200)  # 이메일 로그인도 계속 돼요
+
+    def test_long_name_is_cut_to_fit(self, _certs):
+        res = self.post(google_token(name='가' * 80))
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(len(User.objects.get().name), 50)
+
+    def test_rejects_token_for_another_app(self, _certs):
+        res = self.post(google_token(aud='someone-else.apps.googleusercontent.com'))
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.json()['code'], 'invalid_google_token')
+        self.assertFalse(User.objects.exists())
+
+    def test_rejects_expired_token(self, _certs):
+        res = self.post(google_token(iat=1_000_000_000, exp=1_000_003_600))
+        self.assertEqual(res.status_code, 400)
+
+    def test_rejects_wrong_issuer(self, _certs):
+        self.assertEqual(self.post(google_token(iss='https://evil.example.com')).status_code, 400)
+
+    def test_rejects_forged_signature(self, _certs):
+        token = google_token()
+        head, payload, sig = token.split('.')
+        self.assertEqual(self.post(f'{head}.{payload}.{sig[::-1]}').status_code, 400)
+        self.assertEqual(self.post('not-a-jwt').status_code, 400)
+
+    def test_rejects_unverified_email(self, _certs):
+        res = self.post(google_token(email_verified=False))
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('확인되지 않은 이메일', res.json()['message'])
+
+    def test_rejects_inactive_user(self, _certs):
+        User.objects.create_user('new.user@gmail.com', name='정지', is_active=False)
+        self.assertEqual(self.post(google_token()).status_code, 400)
+
+    def test_credential_is_required(self, _certs):
         res = APIClient().post('/api/auth/google', {}, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('credential', res.json()['message'])
+
+    @override_settings(GOOGLE_CLIENT_ID='')
+    def test_not_configured_yet(self, _certs):
+        res = self.post(google_token())
         self.assertEqual(res.status_code, 501)
         self.assertEqual(res.json()['code'], 'not_ready')
         self.assertIn('이메일로 로그인', res.json()['message'])
