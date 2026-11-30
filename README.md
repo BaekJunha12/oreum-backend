@@ -96,7 +96,7 @@ PR 을 열면 GitHub Actions 가 같은 테스트(`tests`)와 커밋 메시지 �
 |---|---|---|---|
 | ✅ | `POST /auth/login` | `{ email, password }` → `{ token, user }` | 틀리면 400 `이메일 또는 비밀번호가 틀렸어요` |
 | ✅ | `POST /auth/register` | `{ email, password, name }` → 201 `{ token, user }` | 프론트 화면은 아직 없음 (개발용) |
-| ✅ | `POST /auth/google` | `{ credential }` → 501 | 구글 로그인 창이 붙으면 만들어요 |
+| ✅ | `POST /auth/google` | `{ credential }` → `{ token, user }` | 구글 버튼이 준 ID 토큰을 확인해요. 처음이면 가입(같은 이메일 계정이 있으면 그 계정에 연결). 토큰이 틀리면 400 `invalid_google_token`, 서버에 `GOOGLE_CLIENT_ID` 가 없으면 501. 아래 "구글 로그인" |
 | ✅ | `POST /auth/logout` | → 204 | 토큰을 지워요 (모든 기기에서 로그아웃) |
 | ✅ | `GET /auth/me` | → `{ id, name, email, role }` | `role` = 지금 원정대에서 맡은 첫 기본 역할 |
 | ✅ | `GET /workspaces` | → `[{ id, name }]` | 내가 들어가 있는 것만, 먼저 들어간 순서 |
@@ -229,3 +229,30 @@ cp.seq                                 # 프론트로 내보낼 때 쓰는 번�
 | `DJANGO_ALLOWED_HOSTS` | 접속을 받을 도메인 (쉼표로 구분) | 비어 있음 = localhost 만 |
 | `CORS_ALLOWED_ORIGINS` | API 를 부를 수 있는 프론트 주소 (쉼표로 구분) | `http://localhost:5183,http://127.0.0.1:5183` |
 | `DB_ENGINE` | `mysql` 이면 MySQL 사용 (`DB_NAME` · `DB_USER` · `DB_PASSWORD` · `DB_HOST` · `DB_PORT`) | 비어 있음 = SQLite |
+| `GOOGLE_CLIENT_ID` | 구글 로그인용 OAuth 클라이언트 ID (프론트와 같은 값) | 비어 있음 = 구글 로그인 501 |
+
+## 구글 로그인
+
+프론트가 구글 버튼(Google Identity Services)으로 받은 ID 토큰을 서버가 확인하고, 이메일 로그인과 같은 `{ token, user }` 를 돌려줘요. 비밀 키(client secret)와 리다이렉트 주소는 쓰지 않아요.
+
+```
+프론트 구글 버튼 → 구글이 credential(JWT) 발급 → POST /api/auth/google { credential }
+→ 서버: 서명 · 만료 · 발급자 · 대상(aud = GOOGLE_CLIENT_ID) · email_verified 확인
+→ user_identities 에서 구글 계정(sub) 찾기 → 없으면 같은 이메일 사용자에 연결, 그것도 없으면 새로 가입
+→ { token, user }  (이후 Authorization: Bearer <token>)
+```
+
+설정 (Google Cloud 콘솔 → API 및 서비스 → 사용자 인증 정보):
+
+1. **OAuth 동의 화면**: 외부 · 테스트 모드면 "테스트 사용자" 에 팀원 Gmail 을 넣어요.
+2. **OAuth 클라이언트 ID 만들기** → 유형 "웹 애플리케이션".
+3. **승인된 JavaScript 원본**: `http://localhost`, `http://localhost:5183`, `http://127.0.0.1:5183` (배포하면 그 주소도). 리다이렉트 URI 는 비워 둬요.
+4. 받은 클라이언트 ID(`….apps.googleusercontent.com`)를 서버와 프론트에 **같은 값**으로 넣어요.
+
+```bash
+GOOGLE_CLIENT_ID=xxxx.apps.googleusercontent.com python manage.py runserver  # 서버 (backend/ 에서)
+```
+
+- 코드: `backend/accounts/google.py` (토큰 확인 · 사용자 연결), `backend/accounts/views.py` 의 `GoogleLogin`.
+- 서버가 구글 공개키를 HTTPS 로 받아 와요 (배포 서버가 바깥으로 나갈 수 있어야 해요).
+- 테스트는 구글 대신 테스트용 키로 서명한 토큰을 써서 인터넷 없이 돌아가요.
