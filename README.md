@@ -64,7 +64,7 @@ PR 을 열면 GitHub Actions 가 같은 테스트(`tests`)와 커밋 메시지 �
 | `backend/projects/` | 원정대, 역할, 원정대원, 초대, `seed_demo` 명령 |
 | `backend/handoffs/` | 넘겨주기 카드(요청), 카드 링크, 주고받은 기록 (C) |
 | `backend/rooms/` | 역할 방 · 전체 방, 대화, 첨부, 읽음 위치 |
-| `backend/plans/` | 기획안, 루트의 구간(체크포인트), 구간 할 일 — 지금은 모델만 (B 진행 중) |
+| `backend/plans/` | 기획안 파일 올리기, 루트의 구간(체크포인트), 구간 할 일 (B 진행 중) |
 | `docs/db/` | ERD (테이블 설계) — [`docs/db/README.md`](docs/db/README.md) |
 
 ## 프론트와의 약속
@@ -83,7 +83,7 @@ PR 을 열면 GitHub Actions 가 같은 테스트(`tests`)와 커밋 메시지 �
 2. 프론트 `main2/.env.local` 에 `VITE_API_URL=http://localhost:8000/api` → `npm run dev` 다시 켜기
 3. http://localhost:5183 에서 `hyeseung@example.com` / `oreum-demo-1234` 로 로그인
 
-지금은 로그인 · 내 정보 · 팀 스페이스만 서버 값이에요. 일정 · 카드 · 방 · 알림은 아래 "다음에 만들 API" 가 생기면 붙어요. 그 전에는 프론트에 `일정 불러오기 실패 — 아직 없는 API 예요 (GET /api/plan)` 같은 알림이 떠요 (없는 `/api/` 주소는 이렇게 답해요).
+지금은 로그인 · 내 정보 · 팀 스페이스 · 일정 · 넘겨주기 카드가 서버 값이에요. 방 · 알림은 아래 "다음에 만들 API" 가 생기면 붙어요. 그 전에는 프론트에 `알림 불러오기 실패 — 아직 없는 API 예요 (GET /api/notifications)` 같은 알림이 떠요 (없는 `/api/` 주소는 이렇게 답해요).
 
 ## API
 
@@ -113,6 +113,7 @@ PR 을 열면 GitHub Actions 가 같은 테스트(`tests`)와 커밋 메시지 �
 | ✅ | `GET /invitations/<token>` | → `{ project, invitedBy, roles, status, expiresAt }` | 로그인 전에도 볼 수 있어요 |
 | ✅ | `POST /invitations/<token>/accept` | → `{ project, member }` | 원정대원이 되고 초대의 역할을 맡아요 |
 
+
 ### 넘겨주기 카드 (C)
 
 | | 주소 | 요청 → 응답 | 비고 |
@@ -133,6 +134,15 @@ PR 을 열면 GitHub Actions 가 같은 테스트(`tests`)와 커밋 메시지 �
 | `block` / `unblock` | accepted (안 막힘) / 막힘 | 그대로 |
 | `comment` | 언제나 | 그대로 |
 
+### 기획안 · 루트 (B)
+
+| | 주소 | 요청 → 응답 | 비고 |
+|---|---|---|---|
+| ✅ | `GET /plan` | → `Plan { unit, date, time, roles, checkpoints, generatedFrom? }` | 원정대원. 구간은 베이스 캠프를 빼고 순서대로. 원정대가 아직 없으면 `{}` (프론트는 기본 일정을 보여 줘요) |
+| ✅ | `PUT /plan` | `Plan` → `Plan` | 리더만 (원정대가 아직 없으면 만들어 줘요). 통째로 받아서 바뀐 것만 저장해요. 구간은 **순서**로 알아봐요(최대 8개): 같은 자리는 이름만 바꾸고 뒤에서 지워요. 날짜 · 시각이 비면 마감은 그대로. 할 일 · 인계 카드가 있는 역할을 빼면 409 `role_in_use`. 255자를 넘는 `generatedFrom` 은 안 남겨요 |
+| ✅ | `POST /files/plan` | multipart(칸 이름 `file`) → 201 `{ id, name, size, type, pages, url? }` | 리더만 (원정대가 아직 없으면 만들어 줘요). pdf · md · txt · 이미지, 20MB 까지. 새로 올리면 이전 기획안은 `is_current = false`. `pages` 는 아직 `null`, `url` 은 안 줘요 (파일은 `backend/media/` 에 저장, git 에는 안 올라가요) |
+| ✅ | `POST /route/recommend` | `{ deadline: { date, time, unit }, roles, source }` → `{ checkpoints: [{ id, name }] }` | 리더만. **지금은 AI 없이 고정 목록**(로그인 · 메인 피드 · 마이페이지 · 알림), 최대 8개. 저장은 안 해요 (프론트가 이어서 `PUT /plan`). `source` 가 링크 · 글이면 지금 쓰는 기획안으로 기록, 파일이면 `fileId` 로 올려 둔 파일을 확인 (없으면 404 `plan_file_not_found`) |
+
 ### 방 대화 (C)
 
 | | 주소 | 요청 → 응답 | 비고 |
@@ -140,13 +150,11 @@ PR 을 열면 GitHub Actions 가 같은 테스트(`tests`)와 커밋 메시지 �
 | ✅ | `GET /rooms/<room>/messages` | → `RoomMessage[]` | `room` = `all` · `design` · `front` · `back`. 그 방에 쓴 메시지만 (전체 방 글을 역할 방에 함께 보여 주는 건 프론트가 해요). 원정대원은 모든 방을 읽을 수 있어요 |
 | ✅ | `POST /rooms/<room>/messages` | `RoomMessage` → 201 `RoomMessage` | 전체 방은 누구나, **역할 방은 그 역할을 맡은 사람만** 말할 수 있어요. 아니면 403 `room_read_only` (부탁은 `POST /requests` 로). id 는 프론트가 만들고, 같은 id 로 다시 보내면 그대로 돌려줘요 |
 
+
 ### 다음에 만들 API (프론트가 이미 부르는 것)
 
 | 주소 | 담당 (안) | 프론트 타입 |
 |---|---|---|
-| `GET` · `PUT /plan` | B | `Plan { unit, date, time, roles, checkpoints }` |
-| `POST /files/plan` | B | `PlanFile` |
-| `POST /route/recommend` | B | `RouteRecommendInput` → `RouteRecommendation` |
 | `GET /notifications`, `POST /notifications/read` | C | `Notification`, `MarkReadInput` |
 
 ## 다른 앱이 A 를 쓰는 법
@@ -160,6 +168,8 @@ project = current_project(request.user)          # 지금 원정대 (없으면 N
 member = membership(request.user, project)       # 원정대원 행 (없으면 None → 403/404)
 role_keys(member)                                # ['design'] — 카드의 fromRole · 방 이름과 같은 값
 ```
+
+시작하기에서 정한 마감 · 일정 단위 · 역할 목록은 `update_plan_settings(user, project, deadline_at=…, schedule_unit=…, roles=[…])` 로 고쳐요 (리더만, `PUT /plan` 용, A-10).
 
 ```python
 from projects.testing import add_to, api_as, make_project

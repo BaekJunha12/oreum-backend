@@ -75,6 +75,7 @@ DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': BASE_DIR / 'db.sqlite3',
+        'OPTIONS': {'transaction_mode': 'IMMEDIATE', 'timeout': 20},
     }
 }
 if os.environ.get('DB_ENGINE') == 'mysql':
@@ -104,6 +105,8 @@ USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = 'static/'
+# 올린 기획안 파일을 두는 곳 (backend/media/, git 에는 안 올라가요). 공개 주소로 열어 주지 않아요
+MEDIA_ROOT = BASE_DIR / 'media'
 TEST_RUNNER = 'config.test_runner.BackendDiscoverRunner'  # 저장소 맨 위에서 실행해도 테스트를 찾게
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 AUTH_USER_MODEL = 'accounts.User'
@@ -121,6 +124,8 @@ REST_FRAMEWORK = {
     # 오류는 항상 { "message": "보여 줄 문구" } — 프론트가 이 문구를 그대로 알림에 띄워요
     'EXCEPTION_HANDLER': 'config.errors.exception_handler',
 }
+
+
 
 # 이 API를 브라우저에서 불러도 되는 프론트 주소 (config/cors.py)
 CORS_ALLOWED_ORIGINS = env_list('CORS_ALLOWED_ORIGINS', 'http://localhost:5183,http://127.0.0.1:5183')
