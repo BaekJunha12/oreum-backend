@@ -63,6 +63,7 @@ PR 을 열면 GitHub Actions 가 같은 테스트(`tests`)와 커밋 메시지 �
 | `backend/workspaces/` | 팀 스페이스, 팀 스페이스 멤버 |
 | `backend/projects/` | 원정대, 역할, 원정대원, 초대, `seed_demo` 명령 |
 | `backend/handoffs/` | 넘겨주기 카드(요청), 카드 링크, 주고받은 기록 (C) |
+| `backend/notifications/` | 알림 (카드 기록 → 받는 사람별 한 줄) |
 | `backend/rooms/` | 역할 방 · 전체 방, 대화, 첨부, 읽음 위치 |
 | `backend/plans/` | 기획안 파일 올리기, 루트의 구간(체크포인트), 구간 할 일 (B 진행 중) |
 | `docs/db/` | ERD (테이블 설계) — [`docs/db/README.md`](docs/db/README.md) |
@@ -83,7 +84,7 @@ PR 을 열면 GitHub Actions 가 같은 테스트(`tests`)와 커밋 메시지 �
 2. 프론트 `main2/.env.local` 에 `VITE_API_URL=http://localhost:8000/api` → `npm run dev` 다시 켜기
 3. http://localhost:5183 에서 `hyeseung@example.com` / `oreum-demo-1234` 로 로그인
 
-지금은 로그인 · 내 정보 · 팀 스페이스 · 일정 · 넘겨주기 카드가 서버 값이에요. 방 · 알림은 아래 "다음에 만들 API" 가 생기면 붙어요. 그 전에는 프론트에 `알림 불러오기 실패 — 아직 없는 API 예요 (GET /api/notifications)` 같은 알림이 떠요 (없는 `/api/` 주소는 이렇게 답해요).
+지금은 로그인 · 내 정보 · 팀 스페이스 · 일정 · 넘겨주기 카드 · 방 대화 · 알림이 모두 서버 값이에요. 없는 `/api/` 주소를 부르면 프론트에 `… 아직 없는 API 예요` 같은 알림이 떠요.
 
 ## API
 
@@ -143,6 +144,13 @@ PR 을 열면 GitHub Actions 가 같은 테스트(`tests`)와 커밋 메시지 �
 | ✅ | `POST /files/plan` | multipart(칸 이름 `file`) → 201 `{ id, name, size, type, pages, url? }` | 리더만 (원정대가 아직 없으면 만들어 줘요). pdf · md · txt · 이미지, 20MB 까지. 새로 올리면 이전 기획안은 `is_current = false`. `pages` 는 아직 `null`, `url` 은 안 줘요 (파일은 `backend/media/` 에 저장, git 에는 안 올라가요) |
 | ✅ | `POST /route/recommend` | `{ deadline: { date, time, unit }, roles, source }` → `{ checkpoints: [{ id, name }] }` | 리더만. **지금은 AI 없이 고정 목록**(로그인 · 메인 피드 · 마이페이지 · 알림), 최대 8개. 저장은 안 해요 (프론트가 이어서 `PUT /plan`). `source` 가 링크 · 글이면 지금 쓰는 기획안으로 기록, 파일이면 `fileId` 로 올려 둔 파일을 확인 (없으면 404 `plan_file_not_found`) |
 
+### 알림 (C)
+
+| | 주소 | 요청 → 응답 | 비고 |
+|---|---|---|---|
+| ✅ | `GET /notifications` | → `Notification[]` | 새것부터 최대 200개. 카드 기록이 생기면 **맞은편 역할**을 맡은 원정대원에게 한 줄씩 생겨요 (기록한 본인은 빼요) |
+| ✅ | `POST /notifications/read` | `{ ids }` → 204 | id = `카드id:기록id`. 내 알림만 읽음으로 바뀌고, 없는 id 는 넘어가요 |
+
 ### 방 대화 (C)
 
 | | 주소 | 요청 → 응답 | 비고 |
@@ -153,9 +161,7 @@ PR 을 열면 GitHub Actions 가 같은 테스트(`tests`)와 커밋 메시지 �
 
 ### 다음에 만들 API (프론트가 이미 부르는 것)
 
-| 주소 | 담당 (안) | 프론트 타입 |
-|---|---|---|
-| `GET /notifications`, `POST /notifications/read` | C | `Notification`, `MarkReadInput` |
+지금은 없어요. 프론트가 부르는 1차 API(A · B · C)는 모두 있어요.
 
 ## 다른 앱이 A 를 쓰는 법
 
