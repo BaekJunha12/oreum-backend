@@ -63,6 +63,7 @@ PR 을 열면 GitHub Actions 가 같은 테스트(`tests`)와 커밋 메시지 �
 | `backend/workspaces/` | 팀 스페이스, 팀 스페이스 멤버 |
 | `backend/projects/` | 원정대, 역할, 원정대원, 초대, `seed_demo` 명령 |
 | `backend/handoffs/` | 넘겨주기 카드(요청), 카드 링크, 주고받은 기록 (C) |
+| `backend/notifications/` | 알림 (카드 기록 → 받는 사람별 한 줄) |
 | `backend/plans/` | 기획안 파일 올리기, 루트의 구간(체크포인트), 구간 할 일 (B 진행 중) |
 | `docs/db/` | ERD (테이블 설계) — [`docs/db/README.md`](docs/db/README.md) |
 
@@ -142,13 +143,18 @@ PR 을 열면 GitHub Actions 가 같은 테스트(`tests`)와 커밋 메시지 �
 | ✅ | `POST /files/plan` | multipart(칸 이름 `file`) → 201 `{ id, name, size, type, pages, url? }` | 리더만 (원정대가 아직 없으면 만들어 줘요). pdf · md · txt · 이미지, 20MB 까지. 새로 올리면 이전 기획안은 `is_current = false`. `pages` 는 아직 `null`, `url` 은 안 줘요 (파일은 `backend/media/` 에 저장, git 에는 안 올라가요) |
 | ✅ | `POST /route/recommend` | `{ deadline: { date, time, unit }, roles, source }` → `{ checkpoints: [{ id, name }] }` | 리더만. **지금은 AI 없이 고정 목록**(로그인 · 메인 피드 · 마이페이지 · 알림), 최대 8개. 저장은 안 해요 (프론트가 이어서 `PUT /plan`). `source` 가 링크 · 글이면 지금 쓰는 기획안으로 기록, 파일이면 `fileId` 로 올려 둔 파일을 확인 (없으면 404 `plan_file_not_found`) |
 
+### 알림 (C)
+
+| | 주소 | 요청 → 응답 | 비고 |
+|---|---|---|---|
+| ✅ | `GET /notifications` | → `Notification[]` | 새것부터 최대 200개. 카드 기록이 생기면 **맞은편 역할**을 맡은 원정대원에게 한 줄씩 생겨요 (기록한 본인은 빼요) |
+| ✅ | `POST /notifications/read` | `{ ids }` → 204 | id = `카드id:기록id`. 내 알림만 읽음으로 바뀌고, 없는 id 는 넘어가요 |
 
 ### 다음에 만들 API (프론트가 이미 부르는 것)
 
 | 주소 | 담당 (안) | 프론트 타입 |
 |---|---|---|
 | `GET` · `POST /rooms/:room/messages` | C | `RoomMessage` |
-| `GET /notifications`, `POST /notifications/read` | C | `Notification`, `MarkReadInput` |
 
 ## 다른 앱이 A 를 쓰는 법
 
