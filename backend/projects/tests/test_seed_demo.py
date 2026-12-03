@@ -2,6 +2,7 @@ from io import StringIO
 
 from django.core.management import CommandError, call_command
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from projects.models import Project, ProjectInvitation, ProjectMember
@@ -23,7 +24,11 @@ class SeedDemoTests(TestCase):
         project = Project.objects.get()
         self.assertEqual(ProjectMember.objects.filter(project=project).count(), 5)
         self.assertEqual(ProjectInvitation.objects.filter(project=project, status='pending').count(), 1)
-        self.assertEqual(project.deadline_at.isoformat(), '2026-12-03T09:00:00+00:00')
+        deadline = timezone.localtime(project.deadline_at)
+        self.assertEqual((deadline.hour, deadline.minute), (18, 0))
+        self.assertEqual((deadline.date() - timezone.localdate()).days, 14)
+        self.assertEqual(project.status, 'climbing')  # 예시 프로젝트는 이미 출발함 → 프론트가 메인보드부터
+        self.assertEqual(list(project.checkpoints.order_by('seq').values_list('name', flat=True)), ['베이스 캠프', '로그인', '메인 피드', '마이페이지', '알림'])
 
     def test_demo_user_can_log_in_and_sees_role_and_workspace(self):
         self.run_seed()
