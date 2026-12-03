@@ -2,10 +2,11 @@
 
     POST /api/auth/login     { email, password }        → 200 Session
     POST /api/auth/register  { email, password, name }  → 201 Session   (프론트 화면은 아직 없음, 개발용)
-    POST /api/auth/google    { credential }             → 501 (준비 중)
+    POST /api/auth/google    { credential }             → 200 Session   (GOOGLE_CLIENT_ID 가 없으면 501)
     POST /api/auth/logout                               → 204
     GET  /api/auth/me                                   → 200 User
 """
+from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers, status
@@ -15,6 +16,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from . import google
 from .payloads import session_payload, user_payload
 
 
@@ -22,6 +24,12 @@ class BadCredentials(APIException):
     status_code = status.HTTP_400_BAD_REQUEST
     default_detail = '이메일 또는 비밀번호가 틀렸어요'
     default_code = 'invalid_credentials'
+
+
+class BadGoogleToken(APIException):
+    status_code = status.HTTP_400_BAD_REQUEST
+    default_detail = '구글 로그인 정보를 확인하지 못했어요. 다시 시도해 주세요'
+    default_code = 'invalid_google_token'
 
 
 class NotReady(APIException):
@@ -33,6 +41,10 @@ class NotReady(APIException):
 class LoginSerializer(serializers.Serializer):
     email = serializers.EmailField()
     password = serializers.CharField(trim_whitespace=False)
+
+
+class GoogleLoginSerializer(serializers.Serializer):
+    credential = serializers.CharField(max_length=4096)  # 구글 버튼이 준 ID 토큰(JWT)
 
 
 class RegisterSerializer(serializers.Serializer):
@@ -79,8 +91,18 @@ class Register(PublicView):
 
 class GoogleLogin(PublicView):
     def post(self, request):
-        # 구글 ID 토큰 확인은 프론트가 구글 로그인 창을 붙인 뒤에 만들어요 (UserIdentity 에 연결 저장)
-        raise NotReady('구글 로그인은 아직 준비 중이에요. 이메일로 로그인해 주세요')
+        if not settings.GOOGLE_CLIENT_ID:  # 서버에 구글 클라이언트 ID 를 안 넣었으면 예전처럼 "준비 중"
+            raise NotReady('구글 로그인이 아직 설정되지 않았어요. 이메일로 로그인해 주세요')
+        s = GoogleLoginSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        try:
+            info = google.verify_credential(s.validated_data['credential'])
+        except google.InvalidGoogleToken as exc:
+            raise BadGoogleToken(str(exc))
+        user = google.user_from_google(info)
+        if not user.is_active:
+            raise BadGoogleToken('사용할 수 없는 계정이에요')
+        return Response(session_payload(user))
 
 
 class Logout(APIView):
