@@ -128,5 +128,8 @@ REST_FRAMEWORK = {
 
 
 
+# 구글 로그인: Google Cloud 의 OAuth 클라이언트 ID (프론트와 같은 값). 비어 있으면 POST /api/auth/google 이 501
+GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID', '')
+
 # 이 API를 브라우저에서 불러도 되는 프론트 주소 (config/cors.py)
 CORS_ALLOWED_ORIGINS = env_list('CORS_ALLOWED_ORIGINS', 'http://localhost:5183,http://127.0.0.1:5183')
