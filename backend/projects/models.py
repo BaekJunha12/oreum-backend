@@ -58,6 +58,8 @@ class ProjectRole(models.Model):
     id = models.BigAutoField(primary_key=True, db_column='role_id')
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='roles')
     role_key = models.CharField(max_length=10, choices=ROLE_KEYS, null=True, blank=True)
+    # 프론트가 직접 추가한 역할에 붙인 id('r1abc'). 카드 · 방이 이 id 로 역할을 가리켜서 그대로 기억해요
+    client_key = models.CharField('프론트가 만든 역할 id', max_length=64, null=True, blank=True)
     label = models.CharField('화면 이름', max_length=30)
     headcount = models.IntegerField('필요 인원', default=1)
     sort_order = models.IntegerField('보여 줄 순서', default=0)
@@ -69,6 +71,7 @@ class ProjectRole(models.Model):
         ordering = ['sort_order', 'id']
         constraints = [
             models.UniqueConstraint(fields=['project', 'label'], name='UQ_project_role_label'),
+            models.UniqueConstraint(fields=['project', 'client_key'], name='UQ_project_role_client_key'),
             # 디자인 · 프론트 · 백 방은 원정대마다 하나씩 (ERD 에 없는 규칙 — docs/db/README.md)
             models.UniqueConstraint(fields=['project', 'role_key'], condition=models.Q(role_key__isnull=False), name='UQ_project_role_key'),
             models.CheckConstraint(condition=models.Q(role_key__isnull=True) | models.Q(role_key__in=['design', 'front', 'back']), name='CK_project_role_key'),
