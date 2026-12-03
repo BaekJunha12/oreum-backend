@@ -62,7 +62,8 @@ class PlanApiTests(TestCase):
         self.assertEqual(set(body), {'unit', 'date', 'time', 'roles', 'checkpoints', 'started'})
         self.assertFalse(body['started'])  # 아직 "이 루트로 출발하기" 전
         self.assertEqual((body['unit'], body['date'], body['time']), ('day', '2026-12-03', '18:00'))
-        self.assertEqual(body['roles'][1], {'id': str(self.project.roles.get(role_key='front').pk), 'label': '프론트', 'people': 2, 'role': 'front'})
+        front = self.project.roles.get(role_key='front')
+        self.assertEqual(body['roles'][1], {'id': str(front.pk), 'serverId': front.pk, 'label': '프론트', 'people': 2, 'role': 'front'})
         self.assertEqual([c['name'] for c in body['checkpoints']], ['로그인', '메인 피드', '마이페이지', '알림'])
         self.assertTrue(all(isinstance(c['id'], str) for c in body['checkpoints']))
 
@@ -227,5 +228,6 @@ class FinalFrontendPlanTests(TestCase):
         plan = front_plan()
         plan['roles'].append({'id': 'r1abc', 'label': '기획', 'people': 1})
         body = self.ok(plan)
-        self.assertIn({'id': 'r1abc', 'label': '기획', 'people': 1}, body['roles'])
+        added = self.project.roles.get(label='기획')
+        self.assertIn({'id': 'r1abc', 'serverId': added.pk, 'label': '기획', 'people': 1}, body['roles'])
         self.assertEqual(self.ok(plan)['roles'], body['roles'])  # 다시 보내도 같은 역할 (새로 안 만듦)

@@ -104,7 +104,7 @@ class InvitationApiTests(TestCase):
         res = self.invite(roleIds=[self.front.pk])
         self.assertEqual(res.status_code, 201, res.json())
         token = res.json()['token']
-        self.assertEqual(res.json()['roles'], [{'id': str(self.front.pk), 'label': '프론트', 'people': 1, 'role': 'front'}])
+        self.assertEqual(res.json()['roles'], [{'id': str(self.front.pk), 'serverId': self.front.pk, 'label': '프론트', 'people': 1, 'role': 'front'}])
 
         preview = APIClient().get(f'/api/invitations/{token}')  # 로그인 전
         self.assertEqual(preview.status_code, 200)
@@ -121,6 +121,18 @@ class InvitationApiTests(TestCase):
         detail = self.client.get(f'/api/projects/{self.project.pk}').json()
         self.assertEqual(detail['invitations'], [])  # 받은 초대는 대기 목록에서 빠짐
         self.assertIn('새 대원', [m['name'] for m in detail['members']])
+
+
+    def test_added_role_can_be_invited_by_its_server_id(self):
+        # 직접 추가한 역할은 id 가 프론트 id('r1abc')라, 초대에는 serverId(숫자)를 넣어요
+        from projects.models import ProjectRole
+        added = ProjectRole.objects.create(project=self.project, client_key='r1abc', label='기획', headcount=1, sort_order=9)
+        detail = self.client.get(f'/api/projects/{self.project.pk}').json()
+        role = next(r for r in detail['roles'] if r['id'] == 'r1abc')
+        self.assertEqual(role['serverId'], added.pk)
+        res = self.invite(roleIds=[role['serverId']])
+        self.assertEqual(res.status_code, 201, res.json())
+        self.assertEqual([r['id'] for r in res.json()['roles']], ['r1abc'])
 
     def test_accept_needs_login(self):
         token = self.invite().json()['token']

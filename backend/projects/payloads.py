@@ -13,8 +13,9 @@ def role_payload(role):
     """프론트 PlanRole { id, label, people, role? } 과 같은 모양 (role = design · front · back, 직접 추가한 역할은 없음).
 
     직접 추가한 역할은 프론트가 만든 id('r1abc')를 그대로 돌려줘요 — 카드 · 방이 그 id 로 역할을 가리켜요.
+    serverId 는 늘 서버 번호예요 — 초대 roleIds 처럼 숫자 id 를 받는 곳에 넣어요 (직접 추가한 역할도 초대할 수 있게).
     """
-    out = {'id': role.client_key or str(role.pk), 'label': role.label, 'people': role.headcount}
+    out = {'id': role.client_key or str(role.pk), 'serverId': role.pk, 'label': role.label, 'people': role.headcount}
     if role.role_key:
         out['role'] = role.role_key
     return out
