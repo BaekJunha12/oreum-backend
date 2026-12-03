@@ -5,6 +5,7 @@
     membership(user, project)      원정대원 행 (없으면 None)
     role_keys(member)              맡은 기본 역할 ['design', ...]
     create_project(user, ...)      원정대 만들기 (만든 사람 = 리더)
+    set_member_roles(user, member, roles)   원정대원 역할 바꾸기 (리더 · 본인)
     update_plan_settings(user, project, ...)   마감 · 일정 단위 · 역할 목록 · 루트 표시 고치기 (리더)
     find_role(project, ref)        프론트가 보낸 역할 id('design' · 'r1abc' · '12') → 역할
     role_ref(role)                 프론트로 내보낼 역할 id (기본 역할은 'design', 추가한 역할은 프론트가 만든 id)
@@ -163,6 +164,19 @@ def join_project(user, project, roles=()):
     add_member(project.workspace, user)
     member, _ = ProjectMember.objects.get_or_create(project=project, user=user)
     assign_roles(member, list(roles))
+    return member
+
+
+@transaction.atomic
+def set_member_roles(user, member, roles):
+    """원정대원이 맡은 역할을 통째로 바꿔요. 리더는 누구 것이든, 원정대원은 자기 것만.
+    이미 만든 원정대에서 역할 없이 들어온 리더(myRoles 를 안 보냈을 때)도 여기서 역할을 정해요."""
+    project = member.project
+    if member.user_id != user.pk:
+        _require_leader(user, project)
+    _check_roles_belong(project, roles)
+    ProjectMemberRole.objects.filter(member=member).delete()
+    ProjectMemberRole.objects.bulk_create([ProjectMemberRole(member=member, role=r) for r in dict.fromkeys(roles)])
     return member
 
 

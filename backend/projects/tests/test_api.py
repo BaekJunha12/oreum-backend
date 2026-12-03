@@ -169,6 +169,49 @@ class InvitationApiTests(TestCase):
         self.assertEqual(res.json()['code'], 'invitation_not_found')
 
 
+class MemberRolesApiTests(TestCase):
+    """PUT /projects/<id>/members/<member_id>/roles — 역할 없이 만든 원정대의 리더도 나중에 역할을 정해요."""
+
+    def setUp(self):
+        self.project, self.leader = make_project()
+        self.client = api_as(self.leader)
+        self.leader_member = self.project.members.get(user=self.leader)
+
+    def put(self, member, roles, client=None):
+        return (client or self.client).put(f'/api/projects/{self.project.pk}/members/{member.pk}/roles', {'roles': roles}, format='json')
+
+    def test_leader_sets_own_role(self):
+        res = self.put(self.leader_member, ['back'])
+        self.assertEqual(res.status_code, 200, res.json())
+        self.assertEqual([r['role'] for r in res.json()['roles']], ['back'])
+        self.assertEqual(self.client.get('/api/auth/me').json()['role'], 'back')
+
+    def test_roles_are_replaced_and_can_be_added_roles(self):
+        from projects.models import ProjectRole
+        ProjectRole.objects.create(project=self.project, client_key='r1abc', label='기획', headcount=1, sort_order=9)
+        res = self.put(self.leader_member, ['front', 'r1abc'])
+        self.assertEqual([r['label'] for r in res.json()['roles']], ['프론트', '기획'])
+        res = self.put(self.leader_member, [])
+        self.assertEqual(res.json()['roles'], [])
+
+    def test_leader_changes_member_role(self):
+        member = add_to(self.project, 'front@example.com', 'front')
+        res = self.put(member, ['design'])
+        self.assertEqual(res.status_code, 200, res.json())
+        self.assertEqual([r['role'] for r in res.json()['roles']], ['design'])
+
+    def test_member_changes_only_own_role(self):
+        member = add_to(self.project, 'front@example.com', 'front')
+        other = api_as(member.user)
+        self.assertEqual(self.put(member, ['back'], other).status_code, 200)
+        self.assertEqual(self.put(self.leader_member, ['back'], other).status_code, 403)
+
+    def test_unknown_role_and_outsider(self):
+        self.assertEqual(self.put(self.leader_member, ['없는역할']).status_code, 404)
+        outsider = api_as(make_user('outsider@example.com'))
+        self.assertEqual(self.put(self.leader_member, ['back'], outsider).status_code, 404)
+
+
 class AdminTests(TestCase):
     def test_admin_pages_open(self):
         admin = make_user('admin@example.com')
