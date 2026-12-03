@@ -6,6 +6,8 @@
     role_keys(member)              맡은 기본 역할 ['design', ...]
     create_project(user, ...)      원정대 만들기 (만든 사람 = 리더)
     update_plan_settings(user, project, ...)   마감 · 일정 단위 · 역할 목록 · 루트 표시 고치기 (리더)
+    find_role(project, ref)        프론트가 보낸 역할 id('design' · 'r1abc' · '12') → 역할
+    role_ref(role)                 프론트로 내보낼 역할 id (기본 역할은 'design', 추가한 역할은 프론트가 만든 id)
 """
 from django.db import transaction
 from django.db.models import ProtectedError, RestrictedError
@@ -71,6 +73,42 @@ def primary_role_key(user):
     return keys[0] if keys else None
 
 
+BASE_ROLE_KEYS = {k for k, _ in ProjectRole.ROLE_KEYS}
+
+
+def role_ref(role):
+    """프론트가 역할을 가리키는 id — 기본 역할은 'design' · 'front' · 'back', 추가한 역할은 프론트가 만든 id(없으면 서버 id)."""
+    return role.role_key or role.client_key or str(role.pk)
+
+
+def find_role(project, ref):
+    """프론트가 보낸 역할 id → 이 원정대의 역할 (없으면 None). 'design' 같은 키 · 프론트 id · 서버 id 모두 받아요."""
+    ref = str(ref or '').strip()
+    if not ref:
+        return None
+    roles = ProjectRole.objects.filter(project=project)
+    if ref in BASE_ROLE_KEYS:
+        return roles.filter(role_key=ref).first()
+    return roles.filter(client_key=ref).first() or (roles.filter(pk=int(ref)).first() if ref.isdigit() else None)
+
+
+def roles_by_ref(project):
+    """{ 프론트 역할 id: 역할 } — 카드처럼 한 번에 여러 역할을 찾을 때. 서버 id 로 와도 찾게 같이 넣어요."""
+    out = {}
+    for role in ProjectRole.objects.filter(project=project):
+        out[str(role.pk)] = role
+        out[role_ref(role)] = role
+    return out
+
+
+def _client_key(value):
+    """프론트가 방금 만든 역할 id('r1abc')만 기억해요. 기본 역할 키 · 서버 id(숫자) · 빈 값은 아니에요."""
+    value = str(value or '').strip()
+    if not value or value.isdigit() or value in BASE_ROLE_KEYS or len(value) > 64:
+        return None
+    return value
+
+
 def project_for_member(user, project_id):
     """원정대원만 볼 수 있어요. 남의 원정대는 있는지도 알려 주지 않고 404."""
     m = ProjectMember.objects.filter(user=user, project_id=project_id).select_related('project').first()
@@ -107,7 +145,10 @@ def create_project(user, *, name, deadline_at, workspace=None, schedule_unit=Pro
 
     project = Project.objects.create(workspace=workspace, name=name, deadline_at=deadline_at, schedule_unit=schedule_unit, created_by=user)
     made = [
-        ProjectRole.objects.create(project=project, role_key=r.get('role_key'), label=r['label'], headcount=r.get('headcount', 1), sort_order=i)
+        ProjectRole.objects.create(
+            project=project, role_key=r.get('role_key'), client_key=_client_key(r.get('id')),
+            label=r['label'], headcount=r.get('headcount', 1), sort_order=i,
+        )
         for i, r in enumerate(roles if roles is not None else DEFAULT_ROLES)
     ]
     leader = ProjectMember.objects.create(project=project, user=user, is_leader=True)
@@ -128,10 +169,11 @@ def join_project(user, project, roles=()):
 # ───────── 일정 · 역할 고치기 (A-10, 시작하기 화면의 PUT /plan 이 불러요) ─────────
 
 @transaction.atomic
-def update_plan_settings(user, project, *, deadline_at=None, schedule_unit=None, roles=None, route_source_signature=KEEP):
+def update_plan_settings(user, project, *, deadline_at=None, schedule_unit=None, roles=None, route_source_signature=KEEP, started=None):
     """시작하기에서 정한 값 고치기 (리더만). 0.5초마다 통째로 다시 불러도 바뀐 것만 저장해요.
 
     deadline_at · schedule_unit · roles 는 None 이면 그대로. route_source_signature 는 안 주면 그대로, None 이면 비움.
+    started 는 "이 루트로 출발하기"를 눌렀는지 (True → 출발함 climbing, False → 루트 만드는 중 planning, None → 그대로).
     roles 는 화면 순서의 전체 목록이에요. 목록에 없는 역할은 지우고(맡던 원정대원 · 초대의 연결도 같이),
     각 칸은 [{'id': '12' | 'design' | 'r1ab', 'role_key': 'design' | None, 'label': '디자인', 'headcount': 2}] 모양.
     """
@@ -142,6 +184,10 @@ def update_plan_settings(user, project, *, deadline_at=None, schedule_unit=None,
     changes = {field: value for field, value in wanted.items() if value is not None and getattr(project, field) != value}
     if route_source_signature is not KEEP and project.route_source_signature != route_source_signature:
         changes['route_source_signature'] = route_source_signature
+    if started is True and project.status == Project.PLANNING:
+        changes.update(status=Project.CLIMBING, started_at=timezone.now())
+    elif started is False and project.status == Project.CLIMBING:
+        changes.update(status=Project.PLANNING, started_at=None)
     if changes:
         for field, value in changes.items():
             setattr(project, field, value)
@@ -156,12 +202,12 @@ def _match_roles(existing, wanted):
     """화면 목록의 각 칸이 어느 역할인지 → (칸마다 역할 또는 None, 목록에서 빠진 역할들).
 
     프론트는 저장 응답의 id 를 받아 쓰지 않아서 임시 id('design', 'r1ab')가 계속 올 수 있어요.
-    그래서 숫자 id → 기본 역할 키 → 이름 순서로 맞춰요 (앞 규칙으로 모두 맞춘 뒤에 다음 규칙).
+    그래서 서버 id · 프론트가 만든 id → 기본 역할 키 → 이름 순서로 맞춰요 (앞 규칙으로 모두 맞춘 뒤에 다음 규칙).
     """
     free = {r.pk: r for r in existing}
     matched = [None] * len(wanted)
     rules = (
-        lambda item, r: str(item.get('id') or '') == str(r.pk),
+        lambda item, r: str(item.get('id') or '') in (str(r.pk), r.client_key or str(r.pk)),
         lambda item, r: bool(item.get('role_key')) and r.role_key == item.get('role_key'),
         lambda item, r: r.label == item['label'],
     )
@@ -193,9 +239,13 @@ def _sync_roles(project, wanted):
             ProjectRole.objects.filter(pk=role.pk).update(label=f'\x01{role.pk}', role_key=None)
     for order, (role, item) in enumerate(zip(matched, wanted)):
         values = {'label': item['label'], 'role_key': item.get('role_key') or None, 'headcount': item.get('headcount', 1), 'sort_order': order}
+        key = None if values['role_key'] else _client_key(item.get('id'))  # 추가한 역할만 프론트 id 를 기억해요
         if role is None:
-            ProjectRole.objects.create(project=project, **values)
-        elif any(getattr(role, field) != value for field, value in values.items()):
+            ProjectRole.objects.create(project=project, client_key=key, **values)
+            continue
+        if key and not role.client_key:
+            values['client_key'] = key
+        if any(getattr(role, field) != value for field, value in values.items()):
             ProjectRole.objects.filter(pk=role.pk).update(**values)
 
 

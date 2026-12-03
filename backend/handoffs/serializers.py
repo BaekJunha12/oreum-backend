@@ -1,15 +1,14 @@
 """프론트가 보내는 카드 모양 검사 (main2/src/data/requestStore.ts 의 HandoffCard · HistoryRecord · RequestAction)."""
 from rest_framework import serializers
 
-from projects.models import ProjectRole
-
 from .models import EVENT_KINDS, STATUSES
 
 # 프론트가 만드는 id: 'r' + 시간(36진수) + 번호. 글자 · 숫자 · - · _ 만 받아요.
 # 카드 id 와 기록 id 를 ':' 로 이어 기록의 기본키로 쓰니까(64자) 둘 다 길이를 나눠서 제한해요.
 CARD_ID = r'^[A-Za-z0-9_-]{1,40}$'
 RECORD_ID = r'^[A-Za-z0-9_-]{1,23}$'
-ROLE_KEYS = [k for k, _ in ProjectRole.ROLE_KEYS]
+# 역할 id: 기본 역할은 'design' · 'front' · 'back', 직접 추가한 역할은 프론트가 만든 id('r1abc') 또는 서버 id
+ROLE_REF = r'^[A-Za-z0-9_-]{1,64}$'
 ACTIONS = ['accept', 'propose', 'acceptProposed', 'deliver', 'confirm', 'fix', 'block', 'unblock', 'comment']
 
 
@@ -17,7 +16,7 @@ class HistoryInput(serializers.Serializer):
     id = serializers.RegexField(RECORD_ID)
     kind = serializers.ChoiceField(choices=EVENT_KINDS)
     author = serializers.CharField(max_length=50, required=False, allow_blank=True)
-    role = serializers.ChoiceField(choices=ROLE_KEYS)
+    role = serializers.RegexField(ROLE_REF)
     at = serializers.CharField(max_length=30, required=False, allow_blank=True)
     ts = serializers.IntegerField(required=False, min_value=0)
     text = serializers.CharField(allow_blank=True, max_length=5000)
@@ -32,8 +31,8 @@ class BlockedInput(serializers.Serializer):
 class CardInput(serializers.Serializer):
     id = serializers.RegexField(CARD_ID)
     title = serializers.CharField(max_length=255)
-    fromRole = serializers.ChoiceField(choices=ROLE_KEYS)
-    toRole = serializers.ChoiceField(choices=ROLE_KEYS)
+    fromRole = serializers.RegexField(ROLE_REF)
+    toRole = serializers.RegexField(ROLE_REF)
     maker = serializers.CharField(max_length=50, required=False, allow_blank=True)
     requester = serializers.CharField(max_length=50, required=False, allow_blank=True)
     origin = serializers.ChoiceField(choices=['request', 'handoff'])

@@ -18,8 +18,7 @@ from django.utils import timezone
 
 from plans.services import checkpoint_by_seq, current_checkpoint
 from projects.errors import Conflict, Forbidden, NotFound
-from projects.models import ProjectRole
-from projects.services import current_membership
+from projects.services import current_membership, roles_by_ref
 
 from .models import STATUSES, CardEvent, CardLink, HandoffCard
 
@@ -103,7 +102,8 @@ def card_for(user, card_id):
 # ───────── 만들기 · 바꾸기 ─────────
 
 def _roles(project):
-    return {r.role_key: r for r in ProjectRole.objects.filter(project=project, role_key__isnull=False)}
+    """{ 프론트 역할 id: 역할 } — 기본 역할 키 · 직접 추가한 역할의 프론트 id · 서버 id 모두."""
+    return roles_by_ref(project)
 
 
 def _role(roles, key):
@@ -217,7 +217,8 @@ def update_card(user, card_id, action, data):
         raise Conflict('주소의 카드와 보낸 카드가 달라요', code='card_id_mismatch')
     card = card_for(user, card_id)
     card = HandoffCard.objects.select_for_update().get(pk=card.pk)  # 두 사람이 동시에 눌러도 하나씩
-    if data['fromRole'] != card.from_role.role_key or data['toRole'] != card.to_role.role_key:
+    roles = _roles(card.project)
+    if roles.get(data['fromRole']) != card.from_role or roles.get(data['toRole']) != card.to_role:
         raise Forbidden('보내는 역할 · 받는 역할은 바꿀 수 없어요', code='card_roles_fixed')
 
     kind = action['type']
@@ -231,7 +232,6 @@ def update_card(user, card_id, action, data):
     if data['status'] != (after or card.status):
         raise Conflict(STALE, code='card_conflict')
 
-    roles = _roles(card.project)
     _apply_fields(card, data, user, roles)
     card.save()
     _replace_links(card, data.get('links', []))

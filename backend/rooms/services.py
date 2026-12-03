@@ -1,6 +1,6 @@
 """방 · 대화 규칙.
 
-    room_for(project, key)          'all' · 'design' · 'front' · 'back' → 방 (없으면 만들어요)
+    room_for(project, key)          'all' · 'design' · 'front' · 'back' · 직접 추가한 역할 id → 방 (없으면 만들어요)
     can_talk(member, room)          이 방에 말할 수 있는지
     messages_in(user, key)          지금 원정대의 그 방 메시지 (그 방에 쓴 것만 — 전체 방 글을 역할 방에 같이 보여 주는 건 프론트가 해요)
     send(user, key, data)           메시지 보내기
@@ -15,26 +15,23 @@ from django.utils import timezone
 
 from plans.services import current_checkpoint
 from projects.errors import Conflict, Forbidden, NotFound
-from projects.models import Project, ProjectRole
-from projects.services import current_membership, roles_of
+from projects.models import Project
+from projects.services import current_membership, find_role, role_ref, roles_of
 
 from .models import Room, RoomMessage
 
 ALL = 'all'
-ROOM_KEYS = [ALL] + [k for k, _ in ProjectRole.ROLE_KEYS]
 ALL_ROOM_NAME = '전체 원정대'
 READ_ONLY = '다른 역할의 방에는 대화할 수 없어요. 부탁할 일은 요청 보내기로 보내 주세요'
 
 
 @transaction.atomic
 def room_for(project, key):
-    if key not in ROOM_KEYS:
-        raise NotFound('방을 찾을 수 없어요', code='room_not_found')
     if key == ALL:
         Project.objects.select_for_update().get(pk=project.pk)  # 전체 방이 둘 생기지 않게 (role NULL 은 UNIQUE 로 못 막아요)
         room = Room.objects.filter(project=project, role__isnull=True).first()
         return room or Room.objects.create(project=project, role=None, name=ALL_ROOM_NAME)
-    role = ProjectRole.objects.filter(project=project, role_key=key).first()
+    role = find_role(project, key)  # 기본 역할 키 · 직접 추가한 역할(프론트 id · 서버 id) 모두
     if role is None:
         raise NotFound('원정대에 그 역할 방이 없어요', code='room_not_found')
     return Room.objects.get_or_create(project=project, role=role, defaults={'name': f'{role.label} 방'})[0]
@@ -71,7 +68,7 @@ def send(user, key, data):
         return room, existing
 
     mine = list(roles_of(member))
-    role = next((r for r in mine if r.role_key == data['role']), None) or next((r for r in mine if r.role_key), None)
+    role = next((r for r in mine if role_ref(r) == data.get('role')), None) or next((r for r in mine if r.role_key), None) or (mine[0] if mine else None)
     ts = data.get('ts')
     message = RoomMessage.objects.create(
         id=data['id'], room=room, author_user=user, author_role=role, body=data['text'],

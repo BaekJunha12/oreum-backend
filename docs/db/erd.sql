@@ -1,5 +1,6 @@
 -- =====================================================================
 -- Oreum(오름) ERD 초안 v0.4 — MySQL 8 (ERDCloud "가져오기"에 붙여 넣는 용도)
+-- v0.4.1 (12/03): project_roles.client_key 추가 — 최종 프론트에서 직접 추가한 역할도 카드 · 방을 가져서
 -- 근거: Figma "11/18 추가회의" 페이지(최종 3 · 다듬음, 원정대 구성·초대 플로우, 요청 흐름, 루트 설정 규칙, 역할별 협업 웹 기획안 §1~§6)
 -- 용어: 기획안의 "시퀀스" = 최신 화면의 "구간(체크포인트)" → checkpoints 표 하나로 처리
 --       프론트 A11y-Translator/frontend 의 oreum-main 브랜치 main2/ (api/types.ts, data/*Store.ts, README)
@@ -95,12 +96,14 @@ CREATE TABLE `project_roles` (
   `role_id`    BIGINT      NOT NULL AUTO_INCREMENT COMMENT '역할 자리 ID',
   `project_id` BIGINT      NOT NULL COMMENT '원정대',
   `role_key`   VARCHAR(10) NULL     COMMENT '기본 역할이면 design | front | back, 직접 추가한 역할(기획·QA)은 NULL',
+  `client_key` VARCHAR(64) NULL     COMMENT '프론트가 직접 추가한 역할에 붙인 id(r1abc) — 카드 · 방이 이 id 로 역할을 가리켜요',
   `label`      VARCHAR(30) NOT NULL COMMENT '화면 이름(디자인 · 프론트 · 백 · 기획 …)',
   `headcount`  INT         NOT NULL DEFAULT 1 COMMENT '필요 인원(디자인 2명)',
   `sort_order` INT         NOT NULL DEFAULT 0 COMMENT '보여 줄 순서',
   `created_at` DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '생성일시',
   PRIMARY KEY (`role_id`),
-  UNIQUE KEY `UQ_project_role_label` (`project_id`, `label`)
+  UNIQUE KEY `UQ_project_role_label` (`project_id`, `label`),
+  UNIQUE KEY `UQ_project_role_client_key` (`project_id`, `client_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='역할 자리(AI가 기획안에서 찾거나 직접 추가)';
 
 CREATE TABLE `project_members` (

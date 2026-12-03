@@ -2,16 +2,17 @@
 
 프론트를 서버에 붙였을 때 바로 로그인해 볼 수 있게 하는 개발용 명령이에요. 여러 번 실행해도 한 벌만 생겨요.
 """
-from datetime import datetime
-from zoneinfo import ZoneInfo
+from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.utils import timezone
 
+from plans.services import sync_checkpoints
 from projects.models import Project, ProjectRole
-from projects.services import create_invitation, create_project, join_project
+from projects.services import create_invitation, create_project, join_project, update_plan_settings
 from workspaces.models import Workspace
 from workspaces.services import create_workspace
 
@@ -26,11 +27,13 @@ PEOPLE = [
 ]
 ROLES = [
     {'role_key': 'design', 'label': '디자인', 'headcount': 2},
-    {'role_key': 'front', 'label': '프론트', 'headcount': 2},
-    {'role_key': 'back', 'label': '백', 'headcount': 2},  # 한 자리는 비워 두고 초대 링크를 만들어 둬요
+    {'role_key': 'front', 'label': 'FE', 'headcount': 2},  # 최종 프론트의 기본 역할 이름 (디자인 · FE · BE)
+    {'role_key': 'back', 'label': 'BE', 'headcount': 2},  # 한 자리는 비워 두고 초대 링크를 만들어 둬요
 ]
 WORKSPACE, PROJECT = 'A11y Team', '캠퍼스 앱'
-DEADLINE = datetime(2026, 12, 3, 18, 0, tzinfo=ZoneInfo('Asia/Seoul'))
+DEADLINE_DAYS = 14  # 마감 = 오늘부터 2주 뒤 18:00 (시연할 때 항상 "n일 남음"으로 보이게)
+# 프론트 예시와 같은 루트 (베이스 캠프 다음 구간들). 예시 프로젝트는 이미 "출발함" 상태예요
+ROUTE = ['로그인', '메인 피드', '마이페이지', '알림']
 
 
 class Command(BaseCommand):
@@ -56,12 +59,15 @@ class Command(BaseCommand):
             self.stdout.write(self.style.WARNING(f'이미 있어요: {WORKSPACE} / {PROJECT} (그대로 둠)'))
         else:
             workspace = Workspace.objects.filter(name=WORKSPACE, memberships__user=leader).first() or create_workspace(leader, WORKSPACE)
-            project = create_project(leader, name=PROJECT, deadline_at=DEADLINE, workspace=workspace, roles=ROLES, my_roles=[PEOPLE[0][2]])
+            deadline = (timezone.localtime() + timedelta(days=DEADLINE_DAYS)).replace(hour=18, minute=0, second=0, microsecond=0)
+            project = create_project(leader, name=PROJECT, deadline_at=deadline, workspace=workspace, roles=ROLES, my_roles=[PEOPLE[0][2]])
             for user, (_, _, role_key) in zip(users[1:], PEOPLE[1:]):
                 join_project(user, project, ProjectRole.objects.filter(project=project, role_key=role_key))
+            sync_checkpoints(project, ROUTE)
+            update_plan_settings(leader, project, started=True)
             back = ProjectRole.objects.get(project=project, role_key='back')
             invitation = create_invitation(leader, project, roles=[back])
-            self.stdout.write(self.style.SUCCESS(f'만들었어요: {WORKSPACE} / {PROJECT} (마감 12/03 18:00)'))
+            self.stdout.write(self.style.SUCCESS(f'만들었어요: {WORKSPACE} / {PROJECT} (마감 {deadline:%m/%d} 18:00, 루트 {len(ROUTE)}구간, 출발함)'))
             self.stdout.write(f'  백 자리 초대 토큰: {invitation.token}')
 
         self.stdout.write('\n로그인 (비밀번호는 모두 ' + PASSWORD + ')')

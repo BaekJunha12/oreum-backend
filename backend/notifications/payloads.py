@@ -3,6 +3,7 @@ from django.utils import timezone
 
 from handoffs.models import CardEvent
 from handoffs.payloads import stamp
+from projects.services import role_ref
 
 # 프론트 NOTIFICATION_LABEL 과 같은 글자
 LABELS = {
@@ -24,15 +25,16 @@ def last_delivery_ids(notifications):
 
 def notification_payload(n, last_delivery, today):
     event, card = n.event, n.card
-    role = event.author_role.role_key if event.author_role else card.to_role.role_key
+    author_role = event.author_role or card.to_role
+    other_role = card.to_role if author_role.pk == card.from_role_id else card.from_role
     review = card.status == 'delivered' and last_delivery.get(card.pk) == event.pk and not card.review_path
     return {
         'id': event.pk,
         'cardId': card.pk,
         'kind': event.kind,
         'label': LABELS[event.kind],
-        'fromRole': role,
-        'toRole': card.to_role.role_key if role == card.from_role.role_key else card.from_role.role_key,
+        'fromRole': role_ref(author_role),  # 직접 추가한 역할은 프론트가 만든 id
+        'toRole': role_ref(other_role),
         'actor': event.author_user.name,
         'title': card.title,
         'text': event.text,

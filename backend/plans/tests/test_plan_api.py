@@ -1,5 +1,5 @@
 """B-04 GET · PUT /api/plan — 시작하기 · 루트 화면의 일정 (프론트 main2/src/data/planStore.ts)."""
-from datetime import datetime
+from datetime import datetime, timedelta
 from unittest import mock
 
 from django.db import connection
@@ -59,7 +59,8 @@ class PlanApiTests(TestCase):
     def test_get_gives_the_front_end_plan_shape(self):
         self.ok()
         body = self.client.get(URL).json()
-        self.assertEqual(set(body), {'unit', 'date', 'time', 'roles', 'checkpoints'})
+        self.assertEqual(set(body), {'unit', 'date', 'time', 'roles', 'checkpoints', 'started'})
+        self.assertFalse(body['started'])  # 아직 "이 루트로 출발하기" 전
         self.assertEqual((body['unit'], body['date'], body['time']), ('day', '2026-12-03', '18:00'))
         self.assertEqual(body['roles'][1], {'id': str(self.project.roles.get(role_key='front').pk), 'label': '프론트', 'people': 2, 'role': 'front'})
         self.assertEqual([c['name'] for c in body['checkpoints']], ['로그인', '메인 피드', '마이페이지', '알림'])
@@ -68,7 +69,7 @@ class PlanApiTests(TestCase):
     def test_without_a_project_get_is_empty_and_makes_nothing(self):
         client = api_as(make_user('new@example.com', '새 사용자'))
         res = client.get(URL)
-        self.assertEqual((res.status_code, res.json()), (200, {}))
+        self.assertEqual((res.status_code, res.json()), (200, {'started': False}))  # 프론트는 시작하기부터
         self.assertEqual(Project.objects.count(), 1)
 
     def test_a_member_can_read_but_not_save(self):
@@ -199,3 +200,32 @@ class PlanApiTests(TestCase):
         res = self.client.post('/api/requests', new_card(checkpoint=2), format='json')
         self.assertEqual(res.status_code, 201, res.json())
         self.assertEqual(res.json()['checkpoint'], 2)
+
+
+class FinalFrontendPlanTests(TestCase):
+    """최종 프론트: started("이 루트로 출발하기") · hours(시간 단위) · 직접 추가한 역할의 id."""
+
+    setUp = PlanApiTests.setUp
+    put = PlanApiTests.put
+    ok = PlanApiTests.ok
+
+    def test_started_is_saved_and_comes_back(self):
+        self.assertFalse(self.client.get(URL).json()['started'])
+        self.ok(front_plan(started=True))
+        self.project.refresh_from_db()
+        self.assertEqual(self.project.status, 'climbing')
+        self.assertTrue(self.client.get(URL).json()['started'])
+        self.ok(front_plan())  # started 를 안 보내면 그대로
+        self.assertTrue(self.client.get(URL).json()['started'])
+
+    def test_hours_are_accepted_and_remaining_hours_come_back(self):
+        soon = timezone.localtime() + timedelta(hours=20)
+        body = self.ok(front_plan(unit='hour', hours=20, date=soon.date().isoformat(), time=f'{soon:%H:%M}'))
+        self.assertIn(body['hours'], (19, 20, 21))
+
+    def test_added_role_keeps_its_front_end_id(self):
+        plan = front_plan()
+        plan['roles'].append({'id': 'r1abc', 'label': '기획', 'people': 1})
+        body = self.ok(plan)
+        self.assertIn({'id': 'r1abc', 'label': '기획', 'people': 1}, body['roles'])
+        self.assertEqual(self.ok(plan)['roles'], body['roles'])  # 다시 보내도 같은 역할 (새로 안 만듦)
