@@ -139,8 +139,8 @@ PR 을 열면 GitHub Actions 가 같은 테스트(`tests`)와 커밋 메시지 �
 
 | | 주소 | 요청 → 응답 | 비고 |
 |---|---|---|---|
-| ✅ | `GET /plan` | → `Plan { unit, date, time, roles, checkpoints, generatedFrom? }` | 원정대원. 구간은 베이스 캠프를 빼고 순서대로. 원정대가 아직 없으면 `{}` (프론트는 기본 일정을 보여 줘요) |
-| ✅ | `PUT /plan` | `Plan` → `Plan` | 리더만 (원정대가 아직 없으면 만들어 줘요). 통째로 받아서 바뀐 것만 저장해요. 구간은 **순서**로 알아봐요(최대 8개): 같은 자리는 이름만 바꾸고 뒤에서 지워요. 날짜 · 시각이 비면 마감은 그대로. 할 일 · 인계 카드가 있는 역할을 빼면 409 `role_in_use`. 255자를 넘는 `generatedFrom` 은 안 남겨요 |
+| ✅ | `GET /plan` | → `Plan { unit, date, time, hours?, roles, checkpoints, generatedFrom?, started }` | 원정대원. 구간은 베이스 캠프를 빼고 순서대로. `started` = "이 루트로 출발하기"를 눌렀는지 (false 면 프론트가 시작하기부터). 시간 단위면 `hours` = 마감까지 남은 시간. 원정대가 아직 없으면 `{ started: false }` |
+| ✅ | `PUT /plan` | `Plan` → `Plan` | 리더만 (원정대가 아직 없으면 만들어 줘요). 통째로 받아서 바뀐 것만 저장해요. 구간은 **순서**로 알아봐요(최대 8개): 같은 자리는 이름만 바꾸고 뒤에서 지워요. 날짜 · 시각이 비면 마감은 그대로. `started` 를 보내면 출발 상태 저장(안 보내면 그대로), `hours` 는 받기만 해요(마감에 이미 반영). 직접 추가한 역할의 프론트 id(`r1abc`)는 그대로 기억해 돌려줘요. 할 일 · 인계 카드가 있는 역할을 빼면 409 `role_in_use`. 255자를 넘는 `generatedFrom` 은 안 남겨요 |
 | ✅ | `POST /files/plan` | multipart(칸 이름 `file`) → 201 `{ id, name, size, type, pages, url? }` | 리더만 (원정대가 아직 없으면 만들어 줘요). pdf · md · txt · 이미지, 20MB 까지. 새로 올리면 이전 기획안은 `is_current = false`. `pages` 는 아직 `null`, `url` 은 안 줘요 (파일은 `backend/media/` 에 저장, git 에는 안 올라가요) |
 | ✅ | `POST /route/recommend` | `{ deadline: { date, time, unit }, roles, source }` → `{ checkpoints: [{ id, name }] }` | 리더만. **지금은 AI 없이 고정 목록**(로그인 · 메인 피드 · 마이페이지 · 알림), 최대 8개. 저장은 안 해요 (프론트가 이어서 `PUT /plan`). `source` 가 링크 · 글이면 지금 쓰는 기획안으로 기록, 파일이면 `fileId` 로 올려 둔 파일을 확인 (없으면 404 `plan_file_not_found`) |
 
@@ -176,6 +176,18 @@ role_keys(member)                                # ['design'] — 카드의 from
 ```
 
 시작하기에서 정한 마감 · 일정 단위 · 역할 목록은 `update_plan_settings(user, project, deadline_at=…, schedule_unit=…, roles=[…])` 로 고쳐요 (리더만, `PUT /plan` 용, A-10).
+`started=True/False` 를 주면 "이 루트로 출발하기" 상태(원정대 `status` · `started_at`)도 바꿔요.
+
+**직접 추가한 역할 (최종 프론트, 12/03)** — 시작하기에서 추가한 역할(기획 · QA)도 카드를 주고받고 자기 방(`/rooms/<역할 id>`)이 있어요.
+프론트는 역할을 `'design'` · `'front'` · `'back'` 또는 자기가 만든 id(`'r1abc'`)로 가리켜요. 그 id 는 `project_roles.client_key` 에 저장해요.
+
+```python
+from projects.services import find_role, role_ref, roles_by_ref
+
+find_role(project, 'r1abc')     # 프론트가 보낸 역할 id → 역할 (기본 키 · 프론트 id · 서버 id 모두, 없으면 None)
+role_ref(role)                  # 프론트로 내보낼 id ('design' 또는 'r1abc')
+roles_by_ref(project)           # { 역할 id: 역할 } — 한 번에 여러 개 찾을 때
+```
 
 ```python
 from projects.testing import add_to, api_as, make_project
