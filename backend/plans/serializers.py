@@ -81,6 +81,9 @@ class PlanInput(serializers.Serializer):
     roles = PlanRoleInput(many=True)
     checkpoints = PlanCheckpointInput(many=True)
     generatedFrom = serializers.CharField(required=False, allow_blank=True, allow_null=True, trim_whitespace=False)
+    # 최종 프론트: "이 루트로 출발하기"를 눌렀는지 (없으면 그대로) · 시간 단위로 넣은 "몇 시간 안에" (마감 date · time 에 이미 반영돼 저장은 안 해요)
+    started = serializers.BooleanField(required=False, allow_null=True)
+    hours = serializers.IntegerField(required=False, allow_null=True, min_value=1, max_value=24 * 14)
 
     def validate_roles(self, roles):
         return validate_roles(roles)

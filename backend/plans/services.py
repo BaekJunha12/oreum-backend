@@ -218,12 +218,13 @@ def _pk(value):
 # ───────── 일정 저장 (PUT /plan) ─────────
 
 @transaction.atomic
-def save_plan(user, *, schedule_unit, deadline_at, roles, checkpoint_names, signature):
+def save_plan(user, *, schedule_unit, deadline_at, roles, checkpoint_names, signature, started=None):
     """일정을 통째로 저장해요. 프론트가 고칠 때마다 전체를 다시 보내서, 바뀐 것만 써요.
 
     deadline_at  None 이면 마감은 그대로 (날짜를 고르는 중)
     roles        프론트 PlanRole 목록 [{ id?, label, people, role? }]
     signature    루트를 만든 기획안 표시 (generatedFrom). 없으면 비움
+    started      "이 루트로 출발하기"를 눌렀는지 (None 이면 그대로)
     """
     rows = [{'id': r.get('id'), 'role_key': r.get('role'), 'label': r['label'], 'headcount': r['people']} for r in roles]
     create = {'schedule_unit': schedule_unit, 'roles': rows}
@@ -234,7 +235,10 @@ def save_plan(user, *, schedule_unit, deadline_at, roles, checkpoint_names, sign
     if signature and len(signature) > Project._meta.get_field('route_source_signature').max_length:
         signature = None
     # 여기서 원정대 행을 잠가요 → 같은 원정대의 저장은 한 번에 하나씩 (구간도 안전)
-    project = update_plan_settings(user, project, deadline_at=deadline_at, schedule_unit=schedule_unit, roles=rows, route_source_signature=signature or None)
+    project = update_plan_settings(
+        user, project, deadline_at=deadline_at, schedule_unit=schedule_unit, roles=rows,
+        route_source_signature=signature or None, started=started,
+    )
     sync_checkpoints(project, checkpoint_names)
     return project
 

@@ -1,11 +1,14 @@
 """기획안 API 가 돌려주는 모양. 프론트 타입처럼 id 는 글자, 칸 이름은 camelCase 예요."""
+import math
+
 from django.utils import timezone
 
+from projects.models import Project
 from projects.payloads import role_payload
 
 
 def plan_payload(project):
-    """프론트 Plan { unit, date, time, roles, checkpoints, generatedFrom? }. 구간은 베이스 캠프(seq 0)를 빼고 순서대로."""
+    """프론트 Plan { unit, date, time, hours?, roles, checkpoints, generatedFrom?, started }. 구간은 베이스 캠프(seq 0)를 빼고 순서대로."""
     deadline = timezone.localtime(project.deadline_at)
     out = {
         'unit': project.schedule_unit,
@@ -16,6 +19,12 @@ def plan_payload(project):
     }
     if project.route_source_signature:
         out['generatedFrom'] = project.route_source_signature
+    # 최종 프론트: false 면 아직 시작하기 중(새 프로젝트) → 시작하기부터, true 면 메인보드부터
+    out['started'] = project.status != Project.PLANNING
+    if project.schedule_unit == Project.HOUR:
+        left = math.ceil((project.deadline_at - timezone.now()).total_seconds() / 3600)
+        if left >= 1:
+            out['hours'] = min(left, 24 * 14)  # 시간 단위 입력칸에 보일 "남은 시간"
     return out
 
 
