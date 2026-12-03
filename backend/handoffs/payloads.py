@@ -2,6 +2,7 @@
 from django.utils import timezone
 
 from projects.models import ProjectMember
+from projects.services import role_ref
 
 
 def stamp(dt):
@@ -24,7 +25,7 @@ def event_payload(event):
         'id': event.record_id,
         'kind': event.kind,
         'author': event.author_user.name,
-        'role': event.author_role.role_key if event.author_role else None,
+        'role': role_ref(event.author_role) if event.author_role else None,
         'at': stamp(event.created_at),
         'ts': int(event.created_at.timestamp() * 1000),
         'text': event.text,
@@ -43,8 +44,8 @@ def card_payload(card, people=None):
     out = {
         'id': card.pk,
         'title': card.title,
-        'fromRole': card.from_role.role_key,
-        'toRole': card.to_role.role_key,
+        'fromRole': role_ref(card.from_role),
+        'toRole': role_ref(card.to_role),
         'maker': name(card.maker_user, card.from_role),
         'requester': name(card.requester_user, card.to_role),
         'origin': card.origin,
