@@ -241,3 +241,7 @@ cp.seq                                 # 프론트로 내보낼 때 쓰는 번�
 | `DJANGO_ALLOWED_HOSTS` | 접속을 받을 도메인 (쉼표로 구분) | 비어 있음 = localhost 만 |
 | `CORS_ALLOWED_ORIGINS` | API 를 부를 수 있는 프론트 주소 (쉼표로 구분) | `http://localhost:5183,http://127.0.0.1:5183` |
 | `DB_ENGINE` | `mysql` 이면 MySQL 사용 (`DB_NAME` · `DB_USER` · `DB_PASSWORD` · `DB_HOST` · `DB_PORT`) | 비어 있음 = SQLite |
+| `DATABASE_URL` | 외부 DB 주소 (`postgres://...`). 있으면 `DB_ENGINE` 보다 우선 | 비어 있음 |
+| `STORAGE_BUCKET` | 기획안 파일을 S3 · R2 버킷에 저장 (`STORAGE_ENDPOINT_URL` · `STORAGE_ACCESS_KEY_ID` · `STORAGE_SECRET_ACCESS_KEY` · `STORAGE_REGION`) | 비어 있음 = `backend/media/` |
+
+Vercel 배포 방법은 [docs/deploy/vercel.md](docs/deploy/vercel.md) 에 있어요.
