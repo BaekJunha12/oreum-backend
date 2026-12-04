@@ -6,6 +6,7 @@
     role_keys(member)              맡은 기본 역할 ['design', ...]
     create_project(user, ...)      원정대 만들기 (만든 사람 = 리더)
     set_member_roles(user, member, roles)   원정대원 역할 바꾸기 (리더 · 본인)
+    delete_project(user, project)  원정대 지우기 (리더)
     update_plan_settings(user, project, ...)   마감 · 일정 단위 · 역할 목록 · 루트 표시 고치기 (리더)
     find_role(project, ref)        프론트가 보낸 역할 id('design' · 'r1abc' · '12') → 역할
     role_ref(role)                 프론트로 내보낼 역할 id (기본 역할은 'design', 추가한 역할은 프론트가 만든 id)
@@ -178,6 +179,16 @@ def set_member_roles(user, member, roles):
     ProjectMemberRole.objects.filter(member=member).delete()
     ProjectMemberRole.objects.bulk_create([ProjectMemberRole(member=member, role=r) for r in dict.fromkeys(roles)])
     return member
+
+
+@transaction.atomic
+def delete_project(user, project):
+    """원정대를 통째로 지워요 (리더만). 일정 · 역할 · 원정대원 · 초대 · 방 · 기획안이 같이 지워져요.
+    넘겨주기 카드는 역할을 PROTECT 로 잡고 있어서 먼저 지워요 (카드 기록 · 알림도 같이).
+    지운 뒤 '지금 원정대'는 남은 원정대 중 가장 최근에 들어간 것으로 바뀌어요 (current_membership)."""
+    _require_leader(user, project)
+    project.handoff_cards.all().delete()
+    project.delete()
 
 
 # ───────── 일정 · 역할 고치기 (A-10, 시작하기 화면의 PUT /plan 이 불러요) ─────────
