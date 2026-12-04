@@ -111,6 +111,7 @@ PR 을 열면 GitHub Actions 가 같은 테스트(`tests`)와 커밋 메시지 �
 | ✅ | `GET /projects/<id>` | → 상세 (`roles`, `members`, 리더에게만 `invitations`) | 원정대원이 아니면 404 |
 | ✅ | `POST /projects/<id>/invitations` | `{ email?, roleIds? }` → 201 `{ id, token, status, roles, expiresAt, … }` | 리더만. `email` 이 없으면 링크 초대. 7일 동안, 한 번 쓰면 끝 |
 | ✅ | `POST /projects/<id>/invitations/<invId>/revoke` | → 초대 | 리더만, 초대 대기 중인 것만 |
+| ✅ | `PUT /projects/<id>/members/<memberId>/roles` `{roles}` | → 원정대원 | 역할 통째로 바꾸기 · 리더는 누구든, 원정대원은 자기 것만 · 역할 id 는 `design` · `r1abc` · 서버 id 모두 됨 |
 | ✅ | `GET /invitations/<token>` | → `{ project, invitedBy, roles, status, expiresAt }` | 로그인 전에도 볼 수 있어요 |
 | ✅ | `POST /invitations/<token>/accept` | → `{ project, member }` | 원정대원이 되고 초대의 역할을 맡아요 |
 

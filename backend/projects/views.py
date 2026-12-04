@@ -3,6 +3,7 @@
     GET  /api/projects                                   내 원정대 목록 (current: 지금 원정대)
     POST /api/projects                                   원정대 만들기 (만든 사람 = 리더)
     GET  /api/projects/<id>                              원정대 상세 (원정대원, 리더에게는 초대 대기 목록)
+    PUT  /api/projects/<id>/members/<member_id>/roles    원정대원 역할 바꾸기 (리더 · 본인)
     POST /api/projects/<id>/invitations                  초대 만들기 (리더)
     POST /api/projects/<id>/invitations/<inv_id>/revoke  초대 취소 (리더)
     GET  /api/invitations/<token>                        초대 미리보기 (로그인 전에도)
@@ -86,6 +87,29 @@ class ProjectDetail(APIView):
     def get(self, request, project_id):
         project, _ = services.project_for_member(request.user, project_id)
         return Response(project_detail(project, request.user))
+
+
+class MemberRolesInput(serializers.Serializer):
+    # 역할 id — 'design' 같은 기본 역할 키 · 프론트가 만든 id('r1abc') · 서버 id('12') 모두 받아요
+    roles = serializers.ListField(child=serializers.CharField(), allow_empty=True)
+
+
+class MemberRoles(APIView):
+    def put(self, request, project_id, member_id):
+        project, _ = services.project_for_member(request.user, project_id)
+        member = project.members.filter(pk=member_id).select_related('project', 'user').first()
+        if member is None:
+            raise NotFound('원정대원을 찾을 수 없어요', code='member_not_found')
+        s = MemberRolesInput(data=request.data)
+        s.is_valid(raise_exception=True)
+        roles = []
+        for ref in s.validated_data['roles']:
+            role = services.find_role(project, ref)
+            if role is None:
+                raise NotFound('역할을 찾을 수 없어요', code='role_not_found')
+            roles.append(role)
+        services.set_member_roles(request.user, member, roles)
+        return Response(member_payload(member))
 
 
 class Invitations(APIView):

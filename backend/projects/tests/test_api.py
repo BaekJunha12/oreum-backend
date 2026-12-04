@@ -104,7 +104,7 @@ class InvitationApiTests(TestCase):
         res = self.invite(roleIds=[self.front.pk])
         self.assertEqual(res.status_code, 201, res.json())
         token = res.json()['token']
-        self.assertEqual(res.json()['roles'], [{'id': str(self.front.pk), 'label': '프론트', 'people': 1, 'role': 'front'}])
+        self.assertEqual(res.json()['roles'], [{'id': str(self.front.pk), 'serverId': self.front.pk, 'label': '프론트', 'people': 1, 'role': 'front'}])
 
         preview = APIClient().get(f'/api/invitations/{token}')  # 로그인 전
         self.assertEqual(preview.status_code, 200)
@@ -121,6 +121,18 @@ class InvitationApiTests(TestCase):
         detail = self.client.get(f'/api/projects/{self.project.pk}').json()
         self.assertEqual(detail['invitations'], [])  # 받은 초대는 대기 목록에서 빠짐
         self.assertIn('새 대원', [m['name'] for m in detail['members']])
+
+
+    def test_added_role_can_be_invited_by_its_server_id(self):
+        # 직접 추가한 역할은 id 가 프론트 id('r1abc')라, 초대에는 serverId(숫자)를 넣어요
+        from projects.models import ProjectRole
+        added = ProjectRole.objects.create(project=self.project, client_key='r1abc', label='기획', headcount=1, sort_order=9)
+        detail = self.client.get(f'/api/projects/{self.project.pk}').json()
+        role = next(r for r in detail['roles'] if r['id'] == 'r1abc')
+        self.assertEqual(role['serverId'], added.pk)
+        res = self.invite(roleIds=[role['serverId']])
+        self.assertEqual(res.status_code, 201, res.json())
+        self.assertEqual([r['id'] for r in res.json()['roles']], ['r1abc'])
 
     def test_accept_needs_login(self):
         token = self.invite().json()['token']
@@ -155,6 +167,49 @@ class InvitationApiTests(TestCase):
         res = APIClient().get('/api/invitations/nope')
         self.assertEqual(res.status_code, 404)
         self.assertEqual(res.json()['code'], 'invitation_not_found')
+
+
+class MemberRolesApiTests(TestCase):
+    """PUT /projects/<id>/members/<member_id>/roles — 역할 없이 만든 원정대의 리더도 나중에 역할을 정해요."""
+
+    def setUp(self):
+        self.project, self.leader = make_project()
+        self.client = api_as(self.leader)
+        self.leader_member = self.project.members.get(user=self.leader)
+
+    def put(self, member, roles, client=None):
+        return (client or self.client).put(f'/api/projects/{self.project.pk}/members/{member.pk}/roles', {'roles': roles}, format='json')
+
+    def test_leader_sets_own_role(self):
+        res = self.put(self.leader_member, ['back'])
+        self.assertEqual(res.status_code, 200, res.json())
+        self.assertEqual([r['role'] for r in res.json()['roles']], ['back'])
+        self.assertEqual(self.client.get('/api/auth/me').json()['role'], 'back')
+
+    def test_roles_are_replaced_and_can_be_added_roles(self):
+        from projects.models import ProjectRole
+        ProjectRole.objects.create(project=self.project, client_key='r1abc', label='기획', headcount=1, sort_order=9)
+        res = self.put(self.leader_member, ['front', 'r1abc'])
+        self.assertEqual([r['label'] for r in res.json()['roles']], ['프론트', '기획'])
+        res = self.put(self.leader_member, [])
+        self.assertEqual(res.json()['roles'], [])
+
+    def test_leader_changes_member_role(self):
+        member = add_to(self.project, 'front@example.com', 'front')
+        res = self.put(member, ['design'])
+        self.assertEqual(res.status_code, 200, res.json())
+        self.assertEqual([r['role'] for r in res.json()['roles']], ['design'])
+
+    def test_member_changes_only_own_role(self):
+        member = add_to(self.project, 'front@example.com', 'front')
+        other = api_as(member.user)
+        self.assertEqual(self.put(member, ['back'], other).status_code, 200)
+        self.assertEqual(self.put(self.leader_member, ['back'], other).status_code, 403)
+
+    def test_unknown_role_and_outsider(self):
+        self.assertEqual(self.put(self.leader_member, ['없는역할']).status_code, 404)
+        outsider = api_as(make_user('outsider@example.com'))
+        self.assertEqual(self.put(self.leader_member, ['back'], outsider).status_code, 404)
 
 
 class AdminTests(TestCase):
