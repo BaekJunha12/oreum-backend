@@ -3,6 +3,7 @@
     GET  /api/projects                                   내 원정대 목록 (current: 지금 원정대)
     POST /api/projects                                   원정대 만들기 (만든 사람 = 리더)
     GET  /api/projects/<id>                              원정대 상세 (원정대원, 리더에게는 초대 대기 목록)
+    DELETE /api/projects/<id>                            원정대 지우기 (리더)
     PUT  /api/projects/<id>/members/<member_id>/roles    원정대원 역할 바꾸기 (리더 · 본인)
     POST /api/projects/<id>/invitations                  초대 만들기 (리더)
     POST /api/projects/<id>/invitations/<inv_id>/revoke  초대 취소 (리더)
@@ -87,6 +88,11 @@ class ProjectDetail(APIView):
     def get(self, request, project_id):
         project, _ = services.project_for_member(request.user, project_id)
         return Response(project_detail(project, request.user))
+
+    def delete(self, request, project_id):
+        project, _ = services.project_for_member(request.user, project_id)
+        services.delete_project(request.user, project)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class MemberRolesInput(serializers.Serializer):
