@@ -109,6 +109,7 @@ PR 을 열면 GitHub Actions 가 같은 테스트(`tests`)와 커밋 메시지 �
 | ✅ | `GET /projects` | → 내 원정대 목록 (`current: true` = 지금 원정대) | |
 | ✅ | `POST /projects` | `{ name, deadlineAt, scheduleUnit?, workspaceId?, roles?: [{ label, people, role? }], myRoles? }` → 201 상세 | 만든 사람 = 리더. `roles` 가 없으면 디자인 · 프론트 · 백 1명씩 |
 | ✅ | `GET /projects/<id>` | → 상세 (`roles`, `members`, 리더에게만 `invitations`) | 원정대원이 아니면 404 |
+| ✅ | `DELETE /projects/<id>` | → 204 | 리더만. 일정 · 역할 · 원정대원 · 카드 · 방 · 초대까지 같이 지워요. 지금 원정대는 남은 것 중 가장 최근에 들어간 원정대로 바뀌어요 |
 | ✅ | `POST /projects/<id>/invitations` | `{ email?, roleIds? }` → 201 `{ id, token, status, roles, expiresAt, … }` | 리더만. `email` 이 없으면 링크 초대. 7일 동안, 한 번 쓰면 끝 |
 | ✅ | `POST /projects/<id>/invitations/<invId>/revoke` | → 초대 | 리더만, 초대 대기 중인 것만 |
 | ✅ | `PUT /projects/<id>/members/<memberId>/roles` `{roles}` | → 원정대원 | 역할 통째로 바꾸기 · 리더는 누구든, 원정대원은 자기 것만 · 역할 id 는 `design` · `r1abc` · 서버 id 모두 됨 |
